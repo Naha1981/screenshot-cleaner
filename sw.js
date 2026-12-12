@@ -1,6 +1,6 @@
 /* Keeps a copy of the app and the reading engine on this computer so the tool
  * still works on a weak connection after the first visit. */
-var CACHE = 'screenshot-cleaner-v2';
+var CACHE = 'screenshot-cleaner-v3';
 var SHELL = ['./', 'index.html', 'app.js'];
 var ENGINE_HOST = 'cdn.jsdelivr.net';
 
