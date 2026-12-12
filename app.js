@@ -990,11 +990,15 @@
     $('phoneClearRow').classList.toggle('hide', !count || phoneState.busy);
   }
 
+  var PHONE_IMAGE_RE = /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i;
+
   // Picking again adds to the list instead of throwing away the first choice.
   function addPhoneFiles(list) {
-    var incoming = Array.prototype.slice.call(list || []).filter(function (file) {
-      return file && (/^image\//i.test(file.type || '') || IMAGE_RE.test(file.name || ''));
+    var all = Array.prototype.slice.call(list || []).filter(Boolean);
+    var incoming = all.filter(function (file) {
+      return /^image\//i.test(file.type || '') || PHONE_IMAGE_RE.test(file.name || '') || IMAGE_RE.test(file.name || '');
     });
+    var notPictures = all.length - incoming.length;
     var seen = {};
     phoneState.files.forEach(function (file) {
       seen[file.name + '|' + file.size + '|' + (file.lastModified || 0)] = true;
@@ -1007,9 +1011,19 @@
       phoneState.files.push(file);
       added++;
     });
-    if (incoming.length) $('phonePick').value = '';
+    if (all.length) {
+      $('phonePick').value = '';
+      $('phonePickFiles').value = '';
+    }
     phoneChosenText();
     phoneSetBusy(phoneState.busy);
+    if (notPictures > 0) {
+      var note = $('phoneChosen');
+      var line = document.createElement('div');
+      line.className = 'muted';
+      line.textContent = notPictures + ' file' + (notPictures === 1 ? ' was' : 's were') + ' not a picture, so ' + (notPictures === 1 ? 'it was' : 'they were') + ' left out.';
+      note.appendChild(line);
+    }
     return added;
   }
 
@@ -1565,8 +1579,9 @@
 
   var MODE_READY = applyMode();
 
-  if (MODE === 'phone' && MODE_READY && $('phonePick')) {
+  if (MODE === 'phone' && MODE_READY && $('phonePick') && $('phonePickFiles')) {
     $('phonePick').addEventListener('change', function (event) { addPhoneFiles(event.target.files); });
+    $('phonePickFiles').addEventListener('change', function (event) { addPhoneFiles(event.target.files); });
     $('phoneClear').addEventListener('click', function () {
       if (phoneState.busy) return;
       phoneState.files = [];
