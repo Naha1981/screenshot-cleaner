@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var CDN = 'https://cdn.jsdelivr.net/npm/';
   var ENGINE = {
     script: CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -724,6 +724,507 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * The phone path
+   *
+   * A phone has no folder picker, so the screenshots come in through the
+   * Gallery's own file picker. The reading, the sorting and the notes file are
+   * the same code the folder path uses. A web page cannot delete pictures on
+   * Android, so this path never pretends to: it says where the file went and
+   * how to clear the photos by hand.
+   * ------------------------------------------------------------------ */
+
+  var PHONE_DB = 'screenshot-cleaner-phone';
+  var PHONE_STORE = 'runs';
+  var PHONE_RECORD = 'current';
+  var PHONE_BATCH = 3;
+
+  function notesHeaderPhone() {
+    return 'SCREENSHOT NOTES\n' +
+      'Read from the screenshots chosen on this phone. New entries are added at the bottom.\n' +
+      'The pictures themselves can be deleted once their text is here.\n' +
+      'Written by Screenshot Cleaner v' + VERSION + ', running inside the browser. Nothing was uploaded.\n';
+  }
+
+  // The same order the folder path uses, so a batch lands the same way.
+  function sortPictures(a, b) {
+    return a.name.localeCompare(b.name, undefined, { numeric: true });
+  }
+
+  function phoneKeyOf(file) { return keyOf(file.name, sizeText(file.size)); }
+
+  var phoneMemory = { record: null };
+
+  function phoneDbOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no store on this browser')); return; }
+      var request;
+      try { request = window.indexedDB.open(PHONE_DB, 1); }
+      catch (err) { reject(err); return; }
+      request.onupgradeneeded = function () {
+        if (!request.result.objectStoreNames.contains(PHONE_STORE)) {
+          request.result.createObjectStore(PHONE_STORE);
+        }
+      };
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error || new Error('the store did not open')); };
+    });
+  }
+
+  // What has already been read is kept on the phone as the run goes, so a
+  // stopped run or a closed tab does not throw the work away.
+  async function phoneLoad() {
+    try {
+      var db = await phoneDbOpen();
+      return await new Promise(function (resolve) {
+        var request = db.transaction(PHONE_STORE, 'readonly').objectStore(PHONE_STORE).get(PHONE_RECORD);
+        request.onsuccess = function () { resolve(request.result || phoneMemory.record); };
+        request.onerror = function () { resolve(phoneMemory.record); };
+      });
+    } catch (err) {
+      return phoneMemory.record;
+    }
+  }
+
+  async function phoneKeep(record) {
+    phoneMemory.record = record;
+    try {
+      var db = await phoneDbOpen();
+      await new Promise(function (resolve, reject) {
+        var tx = db.transaction(PHONE_STORE, 'readwrite');
+        tx.objectStore(PHONE_STORE).put(record, PHONE_RECORD);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  async function phoneForget() {
+    phoneMemory.record = null;
+    try {
+      var db = await phoneDbOpen();
+      await new Promise(function (resolve) {
+        var tx = db.transaction(PHONE_STORE, 'readwrite');
+        tx.objectStore(PHONE_STORE).delete(PHONE_RECORD);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { resolve(); };
+      });
+    } catch (err) { /* nothing else holds a copy */ }
+  }
+
+  /**
+   * Read the chosen pictures and add them to the notes kept on this phone.
+   * @param files   File[] straight from the Gallery picker
+   * @param options {onEvent, shouldStop}
+   */
+  async function readPhoneFiles(files, options) {
+    var opts = options || {};
+    var emit = opts.onEvent || function () {};
+    var stopped = false;
+
+    function checkStop() {
+      if (opts.shouldStop && opts.shouldStop()) stopped = true;
+      return stopped;
+    }
+
+    var pictures = Array.prototype.slice.call(files || []).sort(sortPictures);
+    emit({ type: 'found', total: pictures.length });
+
+    var kept = await phoneLoad();
+    var notesText = kept && kept.notes ? kept.notes : notesHeaderPhone();
+    var saved = kept && kept.keys ? kept.keys : {};
+    var before = kept && kept.count ? kept.count : 0;
+    if (before) emit({ type: 'resume', count: before });
+
+    var written = 0;
+    var skipped = [];
+    var failed = [];
+    var results = [];
+
+    for (var i = 0; i < pictures.length; i++) {
+      if (checkStop()) break;
+      var file = pictures[i];
+      var key = phoneKeyOf(file);
+
+      emit({ type: 'item', name: file.name, index: i + 1, total: pictures.length, status: 'reading' });
+
+      if (saved[key]) {
+        skipped.push(file.name);
+        emit({ type: 'item', name: file.name, index: i + 1, total: pictures.length, status: 'skipped', reason: 'already in the notes from an earlier run' });
+        await pause(10);
+        continue;
+      }
+
+      var result = null;
+      try {
+        var read = await readPicture(file, function (progress) {
+          if (progress && progress.status === 'recognizing text') {
+            emit({ type: 'ocr', name: file.name, progress: progress.progress || 0 });
+          }
+        });
+        if (read.letters < MIN_TEXT_CHARS) {
+          failed.push({ name: file.name, reason: 'no readable text was found in it' });
+          emit({ type: 'item', name: file.name, index: i + 1, total: pictures.length, status: 'failed', reason: 'no readable text found, so it was left alone' });
+          await pause(10);
+          continue;
+        }
+        result = analyse(read.text, file.name);
+        result.size = file.size;
+      } catch (err) {
+        failed.push({ name: file.name, reason: 'it could not be read as a picture' });
+        emit({ type: 'item', name: file.name, index: i + 1, total: pictures.length, status: 'failed', reason: 'could not be read as a picture, so it was left alone' });
+        await pause(10);
+        continue;
+      }
+
+      notesText = notesText.replace(/\s+$/, '') + '\n' + entryFor(result, file, new Date()) + '\n';
+      var check = savedKeysFrom(notesText);
+      if (!check[key]) {
+        failed.push({ name: file.name, reason: 'the entry did not land in the notes' });
+        emit({ type: 'item', name: file.name, index: i + 1, total: pictures.length, status: 'failed', reason: 'the entry did not land in the notes, so it was left alone' });
+        continue;
+      }
+      saved = check;
+      written++;
+      results.push(result);
+
+      var keptOnPhone = await phoneKeep({
+        id: PHONE_RECORD,
+        notes: notesText,
+        keys: saved,
+        count: before + written,
+        updated: new Date().toISOString()
+      });
+
+      emit({
+        type: 'item', name: file.name, index: i + 1, total: pictures.length,
+        status: 'saved', result: result, keptOnPhone: keptOnPhone
+      });
+
+      // Batched work: the page gets a moment between pictures, and a longer
+      // one at the end of each batch, so a long run never freezes the screen.
+      await pause((i + 1) % PHONE_BATCH === 0 ? 90 : 15);
+    }
+
+    var outcome = {
+      type: 'done',
+      notes: notesText,
+      total: pictures.length,
+      written: written,
+      skipped: skipped.length,
+      failed: failed,
+      stopped: stopped,
+      count: before + written,
+      results: results
+    };
+    emit(outcome);
+    return outcome;
+  }
+
+  // The notes file goes through the browser's own download, which on Android
+  // lands in the Downloads folder. This has to run from a tap, so the download
+  // is the person's own action and not something the page does behind them.
+  var phoneUrl = '';
+
+  function saveNotesFile(text) {
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = NOTES_NAME;
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    var previous = phoneUrl;
+    phoneUrl = url;
+    if (previous) {
+      setTimeout(function () { try { URL.revokeObjectURL(previous); } catch (err) { /* already gone */ } }, 60000);
+    }
+    return url;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The phone page
+   * ------------------------------------------------------------------ */
+
+  var phoneState = { files: [], busy: false, stop: false, notes: '', count: 0, savedUrl: '' };
+
+  function phoneSetBusy(busy) {
+    phoneState.busy = busy;
+    $('phonePick').disabled = busy;
+    $('phoneClear').disabled = busy;
+    $('phoneRead').disabled = busy || !phoneState.files.length;
+    $('phoneSave').disabled = busy || !String(phoneState.notes || '').trim();
+    $('phoneForget').disabled = busy;
+    $('phoneStop').classList.toggle('hide', !busy);
+  }
+
+  function phoneChosenText() {
+    var box = $('phoneChosen');
+    var count = phoneState.files.length;
+    box.innerHTML = '';
+    if (!count) {
+      box.textContent = 'No screenshots chosen yet.';
+      box.classList.add('empty');
+    } else {
+      box.classList.remove('empty');
+      var lead = document.createElement('div');
+      lead.textContent = count + ' screenshot' + (count === 1 ? '' : 's') + ' chosen:';
+      box.appendChild(lead);
+      phoneState.files.slice(0, 6).forEach(function (file) {
+        var row = document.createElement('div');
+        row.className = 'name';
+        row.textContent = file.name;
+        box.appendChild(row);
+      });
+      if (count > 6) {
+        var more = document.createElement('div');
+        more.className = 'muted';
+        more.textContent = 'and ' + (count - 6) + ' more';
+        box.appendChild(more);
+      }
+    }
+    $('phoneClearRow').classList.toggle('hide', !count || phoneState.busy);
+  }
+
+  // Picking again adds to the list instead of throwing away the first choice.
+  function addPhoneFiles(list) {
+    var incoming = Array.prototype.slice.call(list || []).filter(function (file) {
+      return file && (/^image\//i.test(file.type || '') || IMAGE_RE.test(file.name || ''));
+    });
+    var seen = {};
+    phoneState.files.forEach(function (file) {
+      seen[file.name + '|' + file.size + '|' + (file.lastModified || 0)] = true;
+    });
+    var added = 0;
+    incoming.forEach(function (file) {
+      var key = file.name + '|' + file.size + '|' + (file.lastModified || 0);
+      if (seen[key]) return;
+      seen[key] = true;
+      phoneState.files.push(file);
+      added++;
+    });
+    if (incoming.length) $('phonePick').value = '';
+    phoneChosenText();
+    phoneSetBusy(phoneState.busy);
+    return added;
+  }
+
+  function phoneShowSaved(detail) {
+    var box = $('phoneSaved');
+    box.classList.remove('empty');
+    box.textContent = detail;
+  }
+
+  function phoneSavedBox(count, url) {
+    var box = $('phoneSavedBox');
+    box.innerHTML = '';
+    box.classList.remove('hide');
+
+    var where = document.createElement('p');
+    where.innerHTML = '<strong>Saved to your Downloads folder.</strong> Look for the download arrow at the top of the screen, or a notification saying the download finished, and tap it. Later you can open your Files app, tap <strong>Downloads</strong>, then tap <code>' + NOTES_NAME + '</code>.';
+    box.appendChild(where);
+
+    var open = document.createElement('p');
+    var link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Open the notes file now';
+    open.appendChild(link);
+    box.appendChild(open);
+
+    var about = document.createElement('p');
+    about.className = 'muted';
+    about.textContent = 'It holds ' + count + ' entr' + (count === 1 ? 'y' : 'ies') + '. If your phone already had a file called ' + NOTES_NAME + ', this one may have been saved as "Screenshot notes (1).txt". The newest file has the most entries.';
+    box.appendChild(about);
+  }
+
+  function resetPhoneRunUi() {
+    $('progressCard').classList.remove('hide');
+    $('previewCard').classList.add('hide');
+    $('outcome').innerHTML = '';
+    $('log').innerHTML = '';
+    $('progressTitle').textContent = 'Reading your screenshots';
+    $('status').textContent = 'Starting…';
+    $('bar').style.width = '0%';
+    $('progressCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function startPhoneRun() {
+    if (phoneState.busy || !phoneState.files.length) return;
+    resetPhoneRunUi();
+    phoneState.stop = false;
+    phoneSetBusy(true);
+    var total = phoneState.files.length;
+    var count = 0;
+    var started = Date.now();
+
+    try {
+      var outcome = await readPhoneFiles(phoneState.files, {
+        shouldStop: function () { return phoneState.stop; },
+        onEvent: function (event) {
+          if (event.type === 'found') {
+            $('status').textContent = total
+              ? 'Found ' + total + ' screenshot' + (total === 1 ? '' : 's') + '. Reading the first one now.'
+              : 'There is nothing to read yet.';
+          } else if (event.type === 'resume') {
+            $('status').textContent = event.count + ' from an earlier run are kept. Carrying on from there.';
+          } else if (event.type === 'ocr') {
+            $('status').textContent = 'Reading ' + event.name + ' (' + Math.min(count + 1, total) + ' of ' + total + '). Inside this picture: ' + Math.round((event.progress || 0) * 100) + '%.';
+          } else if (event.type === 'item') {
+            if (event.status === 'reading') {
+              $('status').textContent = 'Reading ' + event.name + ' (' + Math.min(count + 1, total) + ' of ' + total + ')…';
+            } else {
+              count++;
+              setProgress(count, total);
+              logRow(event.name, event.status, event.reason);
+              var seconds = Math.round((Date.now() - started) / 1000);
+              var each = seconds / Math.max(1, count);
+              var left = Math.max(0, Math.round(each * (total - count)));
+              $('status').textContent = count + ' of ' + total + ' done, ' + seconds + ' seconds so far' +
+                (total - count > 0 ? ', about ' + (left < 60 ? left + ' seconds' : Math.round(left / 60) + ' minutes') + ' to go.' : '.');
+              if (event.keptOnPhone === false) {
+                $('status').textContent += ' (This phone would not store the running notes, so keep the page open.)';
+              }
+            }
+          } else if (event.type === 'done') {
+            finishPhoneRun(event);
+          }
+        }
+      });
+      phoneState.notes = outcome.notes;
+      phoneState.count = outcome.count;
+      return outcome;
+    } catch (err) {
+      $('outcome').appendChild(banner('bad', ['Something went wrong: ' + (err && err.message ? err.message : String(err))]));
+      $('status').textContent = 'Stopped because of an error.';
+    } finally {
+      phoneSetBusy(false);
+      // The reading engine takes memory on a phone, so it goes away once the
+      // run is over. It loads from the saved copy next time.
+      stopWorker();
+    }
+  }
+
+  function finishPhoneRun(event) {
+    setProgress(event.total, event.total);
+    var box = $('outcome');
+    box.innerHTML = '';
+
+    var lines = [];
+    if (event.written) {
+      lines.push('Read <strong>' + event.written + '</strong> screenshot' + (event.written === 1 ? '' : 's') +
+        ' and added ' + (event.written === 1 ? 'it' : 'them') + ' to <strong>' + NOTES_NAME + '</strong>.');
+    } else if (event.skipped) {
+      lines.push('Nothing new to read: ' + event.skipped + ' were already in the notes from an earlier run.');
+    } else {
+      lines.push('No text could be read from the screenshots you chose, so the notes file is empty.');
+    }
+    if (event.skipped && event.written) {
+      lines.push(event.skipped + ' were already in the notes from an earlier run and were not read again.');
+    }
+    if (event.failed.length) {
+      lines.push('Left alone because no text could be read: ' + event.failed.map(function (f) { return f.name; }).join(', ') + '. Nothing was deleted.');
+    }
+    if (event.stopped) {
+      lines.push('You stopped it early. What was read is kept on this phone, so choosing the rest later carries on from here.');
+    }
+    box.appendChild(banner(event.written || event.skipped ? 'ok' : 'warn', lines));
+
+    var count = event.count || 0;
+    var read = event.results || [];
+    if (count) {
+      phoneShowSaved(count + ' entr' + (count === 1 ? 'y' : 'ies') + ' ready. Tap Save the notes file to put it in your Downloads folder.');
+      $('phoneForgetRow').classList.remove('hide');
+      $('phoneForgetHint').style.display = '';
+
+      var row = document.createElement('div');
+      row.className = 'row';
+      var save = document.createElement('button');
+      save.type = 'button';
+      save.textContent = 'Save the notes file';
+      save.addEventListener('click', phoneDoSave);
+      row.appendChild(save);
+      box.appendChild(row);
+    }
+    if (read.length) {
+      var card = $('previewCard');
+      card.classList.remove('hide');
+      card.querySelector('h2.section').textContent = 'What it read from your screenshots';
+      $('previewLead').textContent = 'Check the text below. It is the same text that goes into ' + NOTES_NAME + '.';
+      var entries = $('previewEntries');
+      entries.innerHTML = '';
+      read.forEach(function (result) {
+        entries.appendChild(renderEntry(result, result.size ? sizeText(result.size) : ''));
+      });
+    } else {
+      $('previewCard').classList.add('hide');
+    }
+    $('status').textContent = event.stopped ? 'Stopped.' : 'Finished reading.';
+    phoneSetBusy(false);
+    if (count) $('outcome').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function phoneDoSave() {
+    var text = String(phoneState.notes || '');
+    if (!text.trim() || phoneState.busy) return;
+    var url = saveNotesFile(text);
+    phoneState.savedUrl = url;
+    var entries = (text.match(/^File: /gm) || []).length;
+    phoneState.count = entries || phoneState.count;
+    phoneShowSaved('Saved. ' + NOTES_NAME + ' is in your phone\'s Downloads folder.');
+    phoneSavedBox(phoneState.count, url);
+    var box = $('outcome');
+    box.innerHTML = '';
+    box.appendChild(banner('ok', [
+      '<strong>' + NOTES_NAME + ' was saved to your Downloads folder.</strong> Tap the download arrow at the top of the screen, or the notification, to open it. ' +
+      'The photos are still in your Gallery. This page cannot delete them, so use the two steps below when you are ready.'
+    ]));
+    $('phoneSavedBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function phoneDoForget() {
+    if (phoneState.busy) return;
+    var ok = window.confirm('Start a new notes file? What was read on this phone is forgotten, so the next file begins empty. A notes file you already saved stays in Downloads.');
+    if (!ok) return;
+    await phoneForget();
+    phoneState.notes = '';
+    phoneState.count = 0;
+    phoneState.savedUrl = '';
+    phoneState.files = [];
+    $('phoneSaved').textContent = 'Not saved yet.';
+    $('phoneSaved').classList.add('empty');
+    $('phoneSavedBox').classList.add('hide');
+    $('phoneSavedBox').innerHTML = '';
+    $('phoneForgetRow').classList.add('hide');
+    $('phoneForgetHint').style.display = 'none';
+    $('previewCard').classList.add('hide');
+    $('progressCard').classList.add('hide');
+    $('outcome').innerHTML = '';
+    $('log').innerHTML = '';
+    $('bar').style.width = '0%';
+    phoneChosenText();
+    phoneSetBusy(false);
+  }
+
+  async function initPhone() {
+    var kept = await phoneLoad();
+    if (kept && kept.notes && kept.count) {
+      phoneState.notes = kept.notes;
+      phoneState.count = kept.count;
+      phoneShowSaved(kept.count + ' screenshot' + (kept.count === 1 ? '' : 's') + ' already read on this phone and kept. Choose more to add to them, or save the notes file now.');
+      $('phoneForgetRow').classList.remove('hide');
+      $('phoneForgetHint').style.display = '';
+    }
+    phoneChosenText();
+    phoneSetBusy(false);
+  }
+
+  /* ------------------------------------------------------------------ *
    * The page
    * ------------------------------------------------------------------ */
 
@@ -1027,19 +1528,75 @@
     }
   }
 
-  $('pick').addEventListener('click', pickFolder);
-  $('preview').addEventListener('click', function () { startRun(true); });
-  $('run').addEventListener('click', function () { startRun(false); });
-  $('stop').addEventListener('click', function () {
-    state.stop = true;
-    $('status').textContent = 'Stopping after this picture…';
-  });
-  $('delete').addEventListener('click', doDelete);
+  // A phone has no folder picker, so it gets the Gallery path. On a computer
+  // the folder path is exactly what it always was.
+  function pickMode() {
+    var forced = '';
+    try { forced = String(new URLSearchParams(location.search).get('mode') || ''); }
+    catch (err) { forced = ''; }
+    if (forced === 'phone' || forced === 'desktop') return forced;
+    var ua = navigator.userAgent || '';
+    if (/Android/i.test(ua)) return 'phone';
+    if (/iPhone|iPod|iPad/i.test(ua)) return 'phone';
+    if (/Mobile/i.test(ua)) return 'phone';
+    if (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua)) return 'phone';
+    return 'desktop';
+  }
 
-  if (!window.showDirectoryPicker) {
-    $('outcome').appendChild(banner('warn', [
-      'This browser cannot open a folder. Open this page in <strong>Chrome</strong> or <strong>Edge</strong> on a computer.'
-    ]));
+  var MODE = pickMode();
+
+  function applyMode() {
+    var desktop = $('desktopApp');
+    var mobile = $('phoneApp');
+    if (!desktop || !mobile) {
+      // An older page without the phone markup: leave the folder page alone.
+      document.documentElement.setAttribute('data-mode', 'desktop');
+      return false;
+    }
+    var phone = MODE === 'phone';
+    desktop.classList.toggle('hide', phone);
+    mobile.classList.toggle('hide', !phone);
+    $('fineDesktop').classList.toggle('hide', phone);
+    $('finePhone').classList.toggle('hide', !phone);
+    $('phoneDeleteCard').classList.toggle('hide', !phone);
+    document.documentElement.setAttribute('data-mode', MODE);
+    return true;
+  }
+
+  var MODE_READY = applyMode();
+
+  if (MODE === 'phone' && MODE_READY && $('phonePick')) {
+    $('phonePick').addEventListener('change', function (event) { addPhoneFiles(event.target.files); });
+    $('phoneClear').addEventListener('click', function () {
+      if (phoneState.busy) return;
+      phoneState.files = [];
+      $('phonePick').value = '';
+      phoneChosenText();
+      phoneSetBusy(false);
+    });
+    $('phoneRead').addEventListener('click', function () { startPhoneRun(); });
+    $('phoneStop').addEventListener('click', function () {
+      phoneState.stop = true;
+      $('status').textContent = 'Stopping after this picture. What is read so far is kept.';
+    });
+    $('phoneSave').addEventListener('click', phoneDoSave);
+    $('phoneForget').addEventListener('click', function () { phoneDoForget(); });
+    initPhone().catch(function () { /* the page still works without the kept run */ });
+  } else {
+    $('pick').addEventListener('click', pickFolder);
+    $('preview').addEventListener('click', function () { startRun(true); });
+    $('run').addEventListener('click', function () { startRun(false); });
+    $('stop').addEventListener('click', function () {
+      state.stop = true;
+      $('status').textContent = 'Stopping after this picture…';
+    });
+    $('delete').addEventListener('click', doDelete);
+
+    if (!window.showDirectoryPicker) {
+      $('outcome').appendChild(banner('warn', [
+        'This browser cannot open a folder. Open this page in <strong>Chrome</strong> or <strong>Edge</strong> on a computer.'
+      ]));
+    }
   }
 
   if ('serviceWorker' in navigator) {
@@ -1050,6 +1607,7 @@
 
   window.__screenshotCleaner = {
     version: VERSION,
+    mode: MODE,
     runPipeline: runPipeline,
     deletePictures: deletePictures,
     analyse: analyse,
@@ -1067,6 +1625,17 @@
     readPicture: readPicture,
     prepareCanvas: prepareCanvas,
     state: state,
-    ui: { startRun: startRun, doDelete: doDelete, renderEntry: renderEntry, finishRun: finishRun }
+    ui: { startRun: startRun, doDelete: doDelete, renderEntry: renderEntry, finishRun: finishRun },
+    phone: {
+      readFiles: readPhoneFiles,
+      saveNotes: saveNotesFile,
+      addFiles: addPhoneFiles,
+      load: phoneLoad,
+      forget: phoneForget,
+      header: notesHeaderPhone,
+      sort: sortPictures,
+      state: phoneState,
+      start: startPhoneRun
+    }
   };
 })();
