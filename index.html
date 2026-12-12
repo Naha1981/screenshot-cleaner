@@ -1,273 +1,503 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light" data-mode="phone">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Screenshot Cleaner</title>
+<meta name="theme-color" content="#F6F4EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111009" media="(prefers-color-scheme: dark)">
 <style>
   :root {
-    --ink: #12161c;
-    --ink-2: #4a5563;
-    --ink-3: #6d7887;
-    --line: #dfe4ea;
-    --page: #f4f6f8;
-    --card: #ffffff;
-    --accent: #0b5fff;
-    --accent-ink: #ffffff;
-    --ok: #0f7a3d;
-    --warn: #8a5a00;
-    --bad: #b3261e;
-    --radius: 14px;
+    --paper: #F6F4EF;
+    --card: #FFFFFF;
+    --ink: #17150F;
+    --ink-2: #55504A;
+    --ink-3: #8B857A;
+    --line: #E5E0D5;
+    --line-2: #EFEBE3;
+    --accent: #14624C;
+    --accent-ink: #FFFFFF;
+    --accent-soft: #E7F0EC;
+    --warn: #8A5A00;
+    --bad: #A8322B;
+    --ok: #14624C;
+    --shadow: 0 1px 2px rgba(23,21,15,.05), 0 8px 24px -12px rgba(23,21,15,.14);
+    --r-card: 20px;
+    --r-btn: 15px;
+    --serif: Georgia, "Noto Serif", "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Roboto Mono", Menlo, monospace;
+    color-scheme: light;
   }
-  * { box-sizing: border-box; }
+  [data-theme="dark"] {
+    --paper: #111009;
+    --card: #1A1813;
+    --ink: #F4F1E9;
+    --ink-2: #B7B1A4;
+    --ink-3: #8A8478;
+    --line: #2C2820;
+    --line-2: #232019;
+    --accent: #58B996;
+    --accent-ink: #0C1F18;
+    --accent-soft: #182A23;
+    --warn: #D8A657;
+    --bad: #E4776E;
+    --ok: #58B996;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px -14px rgba(0,0,0,.7);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; }
   body {
-    background: var(--page);
+    background: var(--paper);
     color: var(--ink);
-    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overscroll-behavior-y: contain;
   }
-  .wrap { max-width: 780px; margin: 0 auto; padding: 34px 22px 90px; }
-  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -0.01em; }
-  .lead { font-size: 18px; color: var(--ink-2); margin: 0 0 22px; max-width: 60ch; }
-  .promise {
-    display: flex; gap: 12px; align-items: flex-start;
-    background: #eef4ff; border: 1px solid #d3e0fb; border-radius: var(--radius);
-    padding: 14px 16px; margin: 0 0 26px; color: #10306b; font-size: 16px;
+  .wrap {
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 0 18px calc(48px + env(safe-area-inset-bottom));
   }
-  .promise strong { font-weight: 650; }
+
+  /* ---------- top bar ---------- */
+  .bar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 11px;
+    padding: 14px 18px 13px;
+    margin: 0 -18px 0;
+    background: color-mix(in srgb, var(--paper) 86%, transparent);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
+    backdrop-filter: saturate(180%) blur(18px);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .mark {
+    width: 30px; height: 30px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--paper);
+  }
+  [data-theme="dark"] .mark { background: var(--accent); color: #0C1F18; }
+  .mark svg { width: 18px; height: 18px; }
+  .bar h1 {
+    font-size: 15.5px; font-weight: 620; letter-spacing: -0.01em;
+    margin: 0; flex: 1 1 auto;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .icon {
+    width: 38px; height: 38px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--card); color: var(--ink-2);
+    cursor: pointer; padding: 0;
+    transition: transform .12s ease, background .15s ease;
+  }
+  .icon:active { transform: scale(.94); }
+  .icon svg { width: 17px; height: 17px; }
+  .icon .sun { display: none; }
+  [data-theme="dark"] .icon .sun { display: block; }
+  [data-theme="dark"] .icon .moon { display: none; }
+
+  /* ---------- hero ---------- */
+  .hero { padding: 30px 2px 22px; }
+  .hero-num {
+    font-family: var(--serif);
+    font-size: 64px; line-height: .92;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+    color: var(--ink);
+  }
+  .hero-lab {
+    margin: 9px 0 0;
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .hero-lab b { color: var(--accent); font-weight: 600; }
+
+  /* ---------- cards ---------- */
   .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 22px; margin: 0 0 18px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    padding: 18px;
+    margin: 0 0 14px;
+    box-shadow: var(--shadow);
   }
-  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
-  .steps > li { position: relative; padding: 0 0 22px 46px; }
-  .steps > li:last-child { padding-bottom: 0; }
-  .steps > li::before {
-    counter-increment: s; content: counter(s);
-    position: absolute; left: 0; top: -2px;
-    width: 30px; height: 30px; border-radius: 50%;
-    background: #eef1f5; color: var(--ink-2);
-    font-size: 15px; font-weight: 650;
-    display: flex; align-items: center; justify-content: center;
-  }
-  .steps p { margin: 6px 0 0; color: var(--ink-3); font-size: 15.5px; }
-  .steps h2 { font-size: 17.5px; margin: 0; font-weight: 600; }
-  button {
-    font: inherit; font-weight: 600; border-radius: 11px; border: 1px solid transparent;
-    padding: 13px 20px; min-height: 50px; cursor: pointer;
-    background: var(--accent); color: var(--accent-ink);
-  }
-  button.secondary { background: #fff; color: var(--ink); border-color: #c8d0da; }
-  button.danger { background: #b3261e; }
-  button:disabled { opacity: 0.42; cursor: not-allowed; }
-  button:focus-visible { outline: 3px solid #9dbcff; outline-offset: 2px; }
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px; }
-  .folder {
-    font-size: 15.5px; color: var(--ink-2); margin-top: 10px;
-    padding: 10px 12px; background: #f7f9fb; border: 1px dashed #ccd4de; border-radius: 10px;
-    word-break: break-word;
-  }
-  .folder.empty { color: var(--ink-3); }
-  .bar { height: 10px; background: #e8ecf1; border-radius: 99px; overflow: hidden; margin: 14px 0 10px; }
-  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 180ms ease; }
-  .status { font-size: 15.5px; color: var(--ink-2); min-height: 24px; }
-  .muted { color: var(--ink-3); font-size: 14.5px; }
-  .log { margin: 12px 0 0; padding: 0; list-style: none; font-size: 15px; }
-  .log li { padding: 7px 0; border-top: 1px solid #eef1f4; display: flex; gap: 10px; align-items: baseline; }
-  .log li:first-child { border-top: 0; }
-  .log .tag { font-size: 13px; font-weight: 650; padding: 2px 8px; border-radius: 99px; background: #eef1f5; color: var(--ink-2); white-space: nowrap; }
-  .log .tag.saved { background: #e3f5ea; color: var(--ok); }
-  .log .tag.failed { background: #fdeceb; color: var(--bad); }
-  .log .tag.skipped { background: #fff4e0; color: var(--warn); }
-  .log .name { word-break: break-all; }
-  h2.section { font-size: 20px; margin: 0 0 4px; }
-  .entries { margin: 16px 0 0; }
-  .entry { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }
-  .entry .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
-  .entry .type { font-size: 13px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--accent); }
-  .entry .file { font-size: 14px; color: var(--ink-3); word-break: break-all; }
-  .entry .summary { margin: 8px 0 0; }
-  .entry dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; font-size: 15px; }
-  .entry dt { color: var(--ink-3); }
-  .entry dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .entry pre {
-    margin: 12px 0 0; padding: 12px; background: #f7f9fb; border-radius: 10px;
-    font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: #2b3440;
-  }
-  details > summary { cursor: pointer; font-size: 14.5px; color: var(--ink-3); margin-top: 10px; }
-  .banner { border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; font-size: 16px; }
-  .banner.ok { background: #e6f6ec; border: 1px solid #bfe6cd; color: #0b5a2e; }
-  .banner.bad { background: #fdecea; border: 1px solid #f6c7c2; color: #8c1d18; }
-  .banner.warn { background: #fff6e5; border: 1px solid #f0dcb4; color: #6d4700; }
-  .banner p { margin: 0 0 8px; }
-  .banner p:last-child { margin: 0; }
-  .count { font-variant-numeric: tabular-nums; }
+  .card.flat { box-shadow: none; background: color-mix(in srgb, var(--card) 55%, transparent); }
   .hide { display: none !important; }
-  .fine { font-size: 14px; color: var(--ink-3); margin: 26px 0 0; }
-  a { color: var(--accent); }
-  .sr-only {
+
+  h2.sec {
+    font-size: 13px; font-weight: 620;
+    letter-spacing: .02em;
+    margin: 0 0 12px;
+    color: var(--ink-2);
+    text-transform: none;
+  }
+  p { margin: 0 0 12px; }
+  p:last-child { margin-bottom: 0; }
+  .sub { color: var(--ink-2); font-size: 14.5px; }
+
+  /* ---------- buttons ---------- */
+  button { font-family: inherit; }
+  .primary, .ghost, .danger {
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    width: 100%;
+    min-height: 54px;
+    padding: 0 18px;
+    font-size: 16px; font-weight: 600; letter-spacing: -0.005em;
+    border-radius: var(--r-btn);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform .1s ease, background .15s ease, opacity .15s ease;
+  }
+  .primary { background: var(--accent); color: var(--accent-ink); }
+  .primary:active:not(:disabled) { transform: scale(.985); }
+  .ghost { background: transparent; color: var(--ink-2); min-height: 46px; font-size: 15px; font-weight: 550; }
+  .ghost:active:not(:disabled) { background: var(--line-2); }
+  .danger { background: transparent; color: var(--bad); border-color: color-mix(in srgb, var(--bad) 32%, transparent); min-height: 48px; font-size: 15px; }
+  button:disabled { opacity: .38; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary svg, .ghost svg { width: 19px; height: 19px; flex: 0 0 auto; }
+  .link {
+    background: none; border: 0; padding: 0; cursor: pointer;
+    font-size: 13.5px; font-weight: 550; color: var(--accent);
+    font-family: inherit;
+  }
+  .sr {
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
-  label.picklabel {
-    display: inline-flex; align-items: center; justify-content: center;
-    font: inherit; font-weight: 600; border-radius: 11px; border: 1px solid transparent;
-    padding: 13px 20px; min-height: 50px; cursor: pointer; text-align: center;
-    background: var(--accent); color: var(--accent-ink);
+  .stack > * + * { margin-top: 6px; }
+
+  /* ---------- the folder path ---------- */
+  .route { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--line-2); }
+  .route-lab {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-3); display: block; margin-bottom: 9px;
   }
-  label.picklabel.secondary { background: #fff; color: var(--ink); border-color: #c8d0da; }
-  label.picklabel:focus-visible { outline: 3px solid #9dbcff; outline-offset: 2px; }
-  .taps { margin: 10px 0 12px; padding-left: 22px; font-size: 16px; }
-  .taps li { margin: 0 0 10px; }
-  .taps li:last-child { margin-bottom: 0; }
-  .hint { font-size: 15px; color: var(--ink-2); margin: 12px 0 0; }
-  .folder .name { font-size: 14.5px; color: var(--ink-3); margin-top: 2px; }
-  #outcome > .row { margin: 0 0 18px; }
-  .savedbox { margin-top: 12px; }
-  .savedbox p { margin: 0 0 8px; font-size: 15.5px; color: var(--ink-2); }
-  .savedbox p:last-child { margin-bottom: 0; }
-  .savedbox a { font-weight: 600; }
+  .path { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; list-style: none; margin: 0; padding: 0; }
+  .path li {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-radius: 9px;
+    padding: 7px 10px;
+    font-size: 13px; font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+  [data-theme="dark"] .path li { color: var(--accent); }
+  .path li svg { width: 14px; height: 14px; opacity: .85; }
+  .path .chev { color: var(--ink-3); font-size: 12px; }
+  .route-note { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
+  .route-note b { color: var(--ink-2); font-weight: 600; }
+
+  /* ---------- chosen ---------- */
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+  .head h2 { font-size: 19px; font-weight: 620; letter-spacing: -0.015em; margin: 0; }
+  .thumbs {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 7px; margin-bottom: 15px;
+  }
+  .thumb {
+    position: relative;
+    aspect-ratio: 9 / 16;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--line-2);
+    border: 1px solid var(--line);
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb.more {
+    display: grid; place-items: center;
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+    color: var(--ink-3); background: transparent; border-style: dashed;
+  }
+
+  /* ---------- progress ---------- */
+  .run-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 11px; }
+  .run-count { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--ink-2); text-transform: uppercase; }
+  .run-pct { font-family: var(--serif); font-size: 22px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .track { height: 6px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+  .track > i {
+    display: block; height: 100%; width: 0;
+    background: var(--accent); border-radius: 99px;
+    transition: width .35s cubic-bezier(.22,.61,.36,1);
+  }
+  .run-file {
+    margin: 12px 0 0; font-size: 13px; color: var(--ink-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ---------- results ---------- */
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .row {
+    display: flex; gap: 13px; align-items: flex-start;
+    padding: 13px 0;
+    border-top: 1px solid var(--line-2);
+  }
+  .row:first-child { border-top: 0; }
+  .row-thumb {
+    width: 46px; flex: 0 0 46px;
+    aspect-ratio: 9 / 16;
+    border-radius: 8px; overflow: hidden;
+    background: var(--line-2); border: 1px solid var(--line);
+  }
+  .row-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .row-body { min-width: 0; flex: 1 1 auto; }
+  .row-top { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; min-width: 0; }
+  .chip {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase;
+    padding: 3px 7px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent); font-weight: 600;
+  }
+  .chip.grey { background: var(--line-2); color: var(--ink-3); }
+  .row-name {
+    font-size: 11.5px; color: var(--ink-3);
+    flex: 1 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row-sum {
+    font-size: 14px; line-height: 1.42; color: var(--ink);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .row-facts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .fact {
+    font-family: var(--mono); font-size: 11px;
+    color: var(--ink-2); background: var(--line-2);
+    padding: 3px 7px; border-radius: 6px;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* ---------- saved ---------- */
+  .saved { margin-top: 14px; }
+  .saved-box {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: var(--accent-soft);
+    border-radius: 14px; padding: 14px;
+  }
+  .saved-box .tick { flex: 0 0 auto; width: 22px; height: 22px; color: var(--accent); margin-top: 1px; }
+  .saved-box b { display: block; font-size: 14.5px; color: var(--ink); margin-bottom: 2px; }
+  .saved-box span { font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+  .saved-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+
+  /* ---------- taps ---------- */
+  .taps { list-style: none; margin: 0; padding: 0; counter-reset: t; }
+  .taps li {
+    position: relative; padding: 0 0 12px 34px;
+    font-size: 14px; color: var(--ink-2); line-height: 1.45;
+  }
+  .taps li:last-child { padding-bottom: 0; }
+  .taps li::before {
+    counter-increment: t; content: counter(t);
+    position: absolute; left: 0; top: 0;
+    width: 23px; height: 23px; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    background: var(--line-2); color: var(--ink-2);
+  }
+  .taps b { color: var(--ink); font-weight: 600; }
+
+  .foot {
+    margin: 20px 0 0; text-align: center;
+    font-size: 12px; color: var(--ink-3); line-height: 1.5;
+  }
+  .foot b { color: var(--ink-2); font-weight: 600; }
+
+  /* ---------- toast ---------- */
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 16px);
+    max-width: min(440px, calc(100vw - 32px));
+    background: var(--ink); color: var(--paper);
+    padding: 13px 17px; border-radius: 13px;
+    font-size: 14px; line-height: 1.4;
+    box-shadow: 0 12px 34px -10px rgba(0,0,0,.5);
+    opacity: 0; pointer-events: none;
+    transition: opacity .2s ease, transform .2s ease;
+    z-index: 60;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .card.enter { animation: rise .28s cubic-bezier(.22,.61,.36,1) both; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+  @media (min-width: 620px) {
+    .hero-num { font-size: 76px; }
+    .wrap { padding-bottom: 64px; }
+  }
 </style>
 </head>
 <body>
+
 <div class="wrap">
 
-  <div id="desktopApp">
-
-  <h1>Screenshot Cleaner</h1>
-  <p class="lead">Turns the screenshots in a folder into one text file you can keep, then clears the screenshots out of the folder.</p>
-
-  <div class="promise">
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:0 0 auto;margin-top:3px"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-    <span><strong>Nothing leaves this computer.</strong> The reading happens inside this browser tab. Your pictures and the text are never uploaded, and there is no account, no key and no server holding your data.</span>
-  </div>
-
-  <div class="card">
-    <ol class="steps">
-      <li>
-        <h2>Choose the folder your screenshots land in</h2>
-        <p>Pick the folder on this computer. Chrome will ask you to allow it. That permission is what lets the tool read the pictures and delete them afterwards.</p>
-        <div class="row">
-          <button id="pick" type="button">Choose screenshots folder</button>
-        </div>
-        <div class="folder empty" id="folder">No folder chosen yet.</div>
-      </li>
-      <li>
-        <h2>Preview first (nothing is changed)</h2>
-        <p>Reads every screenshot and shows you the exact text it would save and the exact pictures it would delete. Nothing is written and nothing is deleted.</p>
-        <div class="row">
-          <button id="preview" class="secondary" type="button" disabled>Preview, change nothing</button>
-        </div>
-      </li>
-      <li>
-        <h2>Save the text and clear the folder</h2>
-        <p>Reads each screenshot, writes it into <code>Screenshot notes.txt</code> in the same folder, checks it landed, and only then offers to delete the pictures it has read.</p>
-        <div class="row">
-          <button id="run" type="button" disabled>Save text and clear folder</button>
-          <button id="stop" class="secondary hide" type="button">Stop</button>
-        </div>
-      </li>
-    </ol>
-  </div>
-
-  </div><!-- /desktopApp -->
-
-  <div id="phoneApp" class="hide">
-
+  <header class="bar">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 8.5V7a3 3 0 0 1 3-3h1.5"/>
+        <path d="M15.5 4H17a3 3 0 0 1 3 3v1.5"/>
+        <path d="M20 15.5V17a3 3 0 0 1-3 3h-1.5"/>
+        <path d="M8.5 20H7a3 3 0 0 1-3-3v-1.5"/>
+        <path d="M7.5 14.5l2.6-3.6 2.1 2.7 1.9-2.3 2.4 3.2"/>
+      </svg>
+    </span>
     <h1>Screenshot Cleaner</h1>
-    <p class="lead">Turns the screenshots you pick from your Gallery into one text file you can keep, then tells you how to clear the screenshots away yourself.</p>
+    <button class="icon" id="theme" type="button" aria-label="Switch between light and dark">
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8.2 8.2 0 1 0 20 14.5z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></svg>
+    </button>
+  </header>
 
-    <div class="promise">
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:0 0 auto;margin-top:3px"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-      <span><strong>Nothing leaves this phone.</strong> The reading happens inside this browser tab. Your pictures and the text are never uploaded, and there is no account, no key and no server holding your data.</span>
-    </div>
+  <section class="hero">
+    <p class="hero-num" id="heroNum">0</p>
+    <p class="hero-lab" id="heroLab">screenshots in the notes</p>
+  </section>
 
-    <div class="card">
-      <ol class="steps">
-        <li>
-          <h2>Choose your screenshots</h2>
-          <p>This opens your Gallery. Tick the screenshots you want, then tap Done. You can pick a lot at once, and you can come back for more.</p>
-          <div class="row">
-            <label class="picklabel" for="phonePick">Choose screenshots</label>
-            <input id="phonePick" class="sr-only" type="file" accept="image/*" multiple>
-          </div>
-          <div class="row">
-            <label class="picklabel secondary" for="phonePickFiles">Browse all files</label>
-            <input id="phonePickFiles" class="sr-only" type="file" multiple>
-          </div>
-          <p class="hint">If the picker does not show your screenshots, use <strong>Browse all files</strong>. On most Android phones they are in <strong>Internal storage &gt; Pictures &gt; Screenshots</strong>, and on some phones <strong>DCIM &gt; Screenshots</strong>.</p>
-          <div class="folder empty" id="phoneChosen">No screenshots chosen yet.</div>
-          <div class="row hide" id="phoneClearRow">
-            <button id="phoneClear" class="secondary" type="button">Clear the list</button>
-          </div>
-        </li>
-        <li>
-          <h2>Read them</h2>
-          <p>Each screenshot is read here on the phone, one at a time, so the page keeps up. Keep this page open while it works. Anything already read stays read, even if you stop or close the page.</p>
-          <div class="row">
-            <button id="phoneRead" type="button" disabled>Read the screenshots</button>
-            <button id="phoneStop" class="secondary hide" type="button">Stop</button>
-          </div>
-        </li>
-        <li>
-          <h2>Save the notes file</h2>
-          <p>The file is called <code>Screenshot notes.txt</code>. It saves into your phone's <strong>Downloads</strong> folder, and the page tells you when it is there.</p>
-          <div class="row">
-            <button id="phoneSave" type="button" disabled>Save the notes file</button>
-          </div>
-          <div class="folder empty" id="phoneSaved">Not saved yet.</div>
-          <div class="savedbox hide" id="phoneSavedBox"></div>
-          <div class="row hide" id="phoneForgetRow">
-            <button id="phoneForget" class="secondary" type="button">Start a new notes file</button>
-          </div>
-          <p class="hint" id="phoneForgetHint" style="display:none">Starting a new file forgets what was read on this phone, so the next one begins empty. A notes file you already saved is not touched.</p>
-        </li>
+  <!-- ============ PHONE ============ -->
+  <div id="phoneView">
+
+    <section class="card" id="getCard">
+      <div class="stack">
+        <button class="primary" id="openFolders" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6a2 2 0 0 1 1.5.7l1 1.2H19a2 2 0 0 1 2 2v7.1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Open my Screenshots folder
+        </button>
+        <input class="sr" id="pickFiles" type="file" multiple>
+        <button class="ghost" id="openGallery" type="button">Or pick from the Gallery</button>
+        <input class="sr" id="pickGallery" type="file" accept="image/*" multiple>
+      </div>
+
+      <div class="route" id="routeBlock">
+        <span class="route-lab">Where they are on your phone</span>
+        <ol class="path">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            Internal storage
+          </li>
+          <li class="chev" aria-hidden="true">&rsaquo;</li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6a2 2 0 0 1 1.5.7l1 1.2H19a2 2 0 0 1 2 2v7.1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            Pictures
+          </li>
+          <li class="chev" aria-hidden="true">&rsaquo;</li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="M4.5 17l4.2-4 3 2.6 3-2.2 3.8 3.6"/></svg>
+            Screenshots
+          </li>
+        </ol>
+        <p class="route-note">Tap the <b>three lines</b> at the top of the file screen to reach Internal storage. Some phones keep them under <b>DCIM</b> instead of <b>Pictures</b>.</p>
+      </div>
+    </section>
+
+    <section class="card hide" id="chosenCard">
+      <div class="head">
+        <h2 id="chosenTitle">0 screenshots</h2>
+        <button class="link" id="clear" type="button">Clear</button>
+      </div>
+      <div class="thumbs" id="thumbs"></div>
+      <div class="stack">
+        <button class="primary" id="read" type="button">Read them</button>
+        <button class="ghost" id="addMore" type="button">Add more</button>
+      </div>
+    </section>
+
+    <section class="card hide" id="runCard">
+      <div class="run-head">
+        <span class="run-count" id="runCount">Starting</span>
+        <span class="run-pct" id="runPct">0%</span>
+      </div>
+      <div class="track"><i id="runBar"></i></div>
+      <p class="run-file" id="runFile">Getting the reader ready…</p>
+      <button class="ghost" id="stop" type="button">Stop</button>
+    </section>
+
+    <section class="card hide" id="doneCard">
+      <div class="head" style="margin-bottom:15px">
+        <h2 id="doneLine">Read</h2>
+      </div>
+      <button class="primary" id="save" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+        Save Screenshot notes.txt
+      </button>
+      <div class="saved hide" id="savedBox"></div>
+    </section>
+
+    <section class="hide" id="resultsWrap">
+      <div class="card">
+        <div class="head" style="margin-bottom:6px">
+          <h2 class="sec" id="resultsTitle" style="margin:0">What it read</h2>
+          <button class="link" id="forget" type="button">New file</button>
+        </div>
+        <ul class="rows" id="rows"></ul>
+      </div>
+    </section>
+
+    <section class="card flat" id="deleteCard">
+      <h2 class="sec">Clear the screenshots after</h2>
+      <ol class="taps">
+        <li>In your Gallery, hold one screenshot until it is ticked, then tick the rest.</li>
+        <li>Tap <b>Delete</b>. The text is already safe in the notes file.</li>
       </ol>
-    </div>
+    </section>
 
-  </div><!-- /phoneApp -->
-
-  <div class="card hide" id="progressCard">
-    <h2 class="section" id="progressTitle">Working</h2>
-    <div class="bar"><i id="bar"></i></div>
-    <div class="status" id="status">Starting…</div>
-    <ul class="log" id="log"></ul>
+    <p class="foot">Reads on this phone. <b>Nothing is uploaded</b>, there is no account and no key. Android does not let a web page delete your photos, so that part is two taps in your Gallery.</p>
   </div>
 
-  <div id="outcome"></div>
+  <!-- ============ DESKTOP ============ -->
+  <div id="deskView" class="hide">
+    <section class="card" id="dPickCard">
+      <div class="stack">
+        <button class="primary" id="pick" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2 2 0 0 1 5 5.5h3.6a2 2 0 0 1 1.5.7l1 1.2H19a2 2 0 0 1 2 2v7.1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Choose the screenshots folder
+        </button>
+        <button class="ghost" id="pickFilesDesk" type="button">Or pick pictures one by one</button>
+        <input class="sr" id="pickFiles2" type="file" accept="image/*" multiple>
+      </div>
+      <p class="run-file" id="folder" style="margin-top:14px">No folder chosen yet.</p>
+    </section>
 
-  <div class="card hide" id="deleteCard">
-    <h2 class="section">The text is saved</h2>
-    <p id="deleteLead">Every screenshot below has been read and written into <code>Screenshot notes.txt</code>. The file was opened again and each entry was checked, so the text is really there.</p>
-    <p class="muted" id="deleteNote">Deleting removes the picture files from this folder. The text stays. Deletion happens one file at a time and stops if anything goes wrong.</p>
-    <div class="row">
-      <button id="delete" class="danger" type="button">Delete screenshots</button>
-    </div>
-    <div class="status" id="deleteStatus" style="margin-top:12px"></div>
+    <section class="card hide" id="dRunCard">
+      <div class="run-head">
+        <span class="run-count" id="dCount">Ready</span>
+        <span class="run-pct" id="dPct">0%</span>
+      </div>
+      <div class="track"><i id="dBar"></i></div>
+      <p class="run-file" id="dStatus">Nothing has been read yet.</p>
+      <div class="stack" style="margin-top:15px">
+        <button class="primary" id="run" type="button">Save the text and clear the folder</button>
+        <button class="ghost" id="preview" type="button">Preview first, change nothing</button>
+        <button class="ghost hide" id="dStop" type="button">Stop</button>
+      </div>
+    </section>
+
+    <section class="card hide" id="dDoneCard">
+      <h2 class="sec">The text is saved</h2>
+      <p class="sub" id="dDoneLead">Every screenshot was read into Screenshot notes.txt in the same folder.</p>
+      <button class="danger" id="dDelete" type="button">Delete the screenshots</button>
+    </section>
+
+    <section class="hide" id="dResultsWrap">
+      <div class="card">
+        <div class="head" style="margin-bottom:6px"><h2 class="sec" style="margin:0">What it read</h2></div>
+        <ul class="rows" id="dRows"></ul>
+      </div>
+    </section>
+
+    <p class="foot">Works on pictures only: png, jpg, webp. It never deletes a picture it could not read. <b>Nothing leaves this computer.</b></p>
   </div>
 
-  <div class="card hide" id="previewCard">
-    <h2 class="section">What would happen</h2>
-    <p class="muted" id="previewLead"></p>
-    <div class="entries" id="previewEntries"></div>
-  </div>
-
-  <div class="card hide" id="phoneDeleteCard">
-    <h2 class="section">This page cannot delete your photos</h2>
-    <p>Android does not let a web page delete pictures in your Gallery. No page can, so this one does not pretend to try, and it will never say it deleted something it did not.</p>
-    <p>Once your notes file is saved, the text is safe. When you want the screenshots gone, do it yourself in two steps:</p>
-    <ol class="taps">
-      <li>Open your Gallery app (it is called Photos on some phones) and tap and hold one of the screenshots until it is ticked. Then tap each of the others so they are ticked too.</li>
-      <li>Tap <strong>Delete</strong> (the bin) and confirm.</li>
-    </ol>
-    <p class="muted">That is all it takes. Nothing else on your phone is touched.</p>
-  </div>
-
-  <p class="fine" id="fineDesktop">The tool works on pictures only: .png, .jpg, .jpeg and .webp. It never touches other files in the folder, and it never deletes a picture it could not read. Needs Chrome or Edge on a computer, because it uses the browser's own file access.</p>
-
-  <p class="fine hide" id="finePhone">Reads the pictures your Gallery hands over. It never sends anything anywhere, and it cannot delete your photos, because Android does not allow a web page to do that. The notes file lands in your Downloads folder. Made for Chrome on Android. <a href="?mode=desktop">On a computer? Use the folder version.</a></p>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
 <script src="app.js"></script>
