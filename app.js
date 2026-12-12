@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '2.0.0';
   var CDN = 'https://cdn.jsdelivr.net/npm/';
   var ENGINE = {
     script: CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -945,712 +945,634 @@
     }
     return url;
   }
-
-  /* ------------------------------------------------------------------ *
-   * The phone page
-   * ------------------------------------------------------------------ */
-
-  var phoneState = { files: [], busy: false, stop: false, notes: '', count: 0, savedUrl: '' };
-
-  function phoneSetBusy(busy) {
-    phoneState.busy = busy;
-    $('phonePick').disabled = busy;
-    $('phoneClear').disabled = busy;
-    $('phoneRead').disabled = busy || !phoneState.files.length;
-    $('phoneSave').disabled = busy || !String(phoneState.notes || '').trim();
-    $('phoneForget').disabled = busy;
-    $('phoneStop').classList.toggle('hide', !busy);
-  }
-
-  function phoneChosenText() {
-    var box = $('phoneChosen');
-    var count = phoneState.files.length;
-    box.innerHTML = '';
-    if (!count) {
-      box.textContent = 'No screenshots chosen yet.';
-      box.classList.add('empty');
-    } else {
-      box.classList.remove('empty');
-      var lead = document.createElement('div');
-      lead.textContent = count + ' screenshot' + (count === 1 ? '' : 's') + ' chosen:';
-      box.appendChild(lead);
-      phoneState.files.slice(0, 6).forEach(function (file) {
-        var row = document.createElement('div');
-        row.className = 'name';
-        row.textContent = file.name;
-        box.appendChild(row);
-      });
-      if (count > 6) {
-        var more = document.createElement('div');
-        more.className = 'muted';
-        more.textContent = 'and ' + (count - 6) + ' more';
-        box.appendChild(more);
-      }
-    }
-    $('phoneClearRow').classList.toggle('hide', !count || phoneState.busy);
-  }
-
-  var PHONE_IMAGE_RE = /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i;
-
-  // Picking again adds to the list instead of throwing away the first choice.
-  function addPhoneFiles(list) {
-    var all = Array.prototype.slice.call(list || []).filter(Boolean);
-    var incoming = all.filter(function (file) {
-      return /^image\//i.test(file.type || '') || PHONE_IMAGE_RE.test(file.name || '') || IMAGE_RE.test(file.name || '');
-    });
-    var notPictures = all.length - incoming.length;
-    var seen = {};
-    phoneState.files.forEach(function (file) {
-      seen[file.name + '|' + file.size + '|' + (file.lastModified || 0)] = true;
-    });
-    var added = 0;
-    incoming.forEach(function (file) {
-      var key = file.name + '|' + file.size + '|' + (file.lastModified || 0);
-      if (seen[key]) return;
-      seen[key] = true;
-      phoneState.files.push(file);
-      added++;
-    });
-    if (all.length) {
-      $('phonePick').value = '';
-      $('phonePickFiles').value = '';
-    }
-    phoneChosenText();
-    phoneSetBusy(phoneState.busy);
-    if (notPictures > 0) {
-      var note = $('phoneChosen');
-      var line = document.createElement('div');
-      line.className = 'muted';
-      line.textContent = notPictures + ' file' + (notPictures === 1 ? ' was' : 's were') + ' not a picture, so ' + (notPictures === 1 ? 'it was' : 'they were') + ' left out.';
-      note.appendChild(line);
-    }
-    return added;
-  }
-
-  function phoneShowSaved(detail) {
-    var box = $('phoneSaved');
-    box.classList.remove('empty');
-    box.textContent = detail;
-  }
-
-  function phoneSavedBox(count, url) {
-    var box = $('phoneSavedBox');
-    box.innerHTML = '';
-    box.classList.remove('hide');
-
-    var where = document.createElement('p');
-    where.innerHTML = '<strong>Saved to your Downloads folder.</strong> Look for the download arrow at the top of the screen, or a notification saying the download finished, and tap it. Later you can open your Files app, tap <strong>Downloads</strong>, then tap <code>' + NOTES_NAME + '</code>.';
-    box.appendChild(where);
-
-    var open = document.createElement('p');
-    var link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.textContent = 'Open the notes file now';
-    open.appendChild(link);
-    box.appendChild(open);
-
-    var about = document.createElement('p');
-    about.className = 'muted';
-    about.textContent = 'It holds ' + count + ' entr' + (count === 1 ? 'y' : 'ies') + '. If your phone already had a file called ' + NOTES_NAME + ', this one may have been saved as "Screenshot notes (1).txt". The newest file has the most entries.';
-    box.appendChild(about);
-  }
-
-  function resetPhoneRunUi() {
-    $('progressCard').classList.remove('hide');
-    $('previewCard').classList.add('hide');
-    $('outcome').innerHTML = '';
-    $('log').innerHTML = '';
-    $('progressTitle').textContent = 'Reading your screenshots';
-    $('status').textContent = 'Starting…';
-    $('bar').style.width = '0%';
-    $('progressCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  async function startPhoneRun() {
-    if (phoneState.busy || !phoneState.files.length) return;
-    resetPhoneRunUi();
-    phoneState.stop = false;
-    phoneSetBusy(true);
-    var total = phoneState.files.length;
-    var count = 0;
-    var started = Date.now();
-
-    try {
-      var outcome = await readPhoneFiles(phoneState.files, {
-        shouldStop: function () { return phoneState.stop; },
-        onEvent: function (event) {
-          if (event.type === 'found') {
-            $('status').textContent = total
-              ? 'Found ' + total + ' screenshot' + (total === 1 ? '' : 's') + '. Reading the first one now.'
-              : 'There is nothing to read yet.';
-          } else if (event.type === 'resume') {
-            $('status').textContent = event.count + ' from an earlier run are kept. Carrying on from there.';
-          } else if (event.type === 'ocr') {
-            $('status').textContent = 'Reading ' + event.name + ' (' + Math.min(count + 1, total) + ' of ' + total + '). Inside this picture: ' + Math.round((event.progress || 0) * 100) + '%.';
-          } else if (event.type === 'item') {
-            if (event.status === 'reading') {
-              $('status').textContent = 'Reading ' + event.name + ' (' + Math.min(count + 1, total) + ' of ' + total + ')…';
-            } else {
-              count++;
-              setProgress(count, total);
-              logRow(event.name, event.status, event.reason);
-              var seconds = Math.round((Date.now() - started) / 1000);
-              var each = seconds / Math.max(1, count);
-              var left = Math.max(0, Math.round(each * (total - count)));
-              $('status').textContent = count + ' of ' + total + ' done, ' + seconds + ' seconds so far' +
-                (total - count > 0 ? ', about ' + (left < 60 ? left + ' seconds' : Math.round(left / 60) + ' minutes') + ' to go.' : '.');
-              if (event.keptOnPhone === false) {
-                $('status').textContent += ' (This phone would not store the running notes, so keep the page open.)';
-              }
-            }
-          } else if (event.type === 'done') {
-            finishPhoneRun(event);
-          }
-        }
-      });
-      phoneState.notes = outcome.notes;
-      phoneState.count = outcome.count;
-      return outcome;
-    } catch (err) {
-      $('outcome').appendChild(banner('bad', ['Something went wrong: ' + (err && err.message ? err.message : String(err))]));
-      $('status').textContent = 'Stopped because of an error.';
-    } finally {
-      phoneSetBusy(false);
-      // The reading engine takes memory on a phone, so it goes away once the
-      // run is over. It loads from the saved copy next time.
-      stopWorker();
-    }
-  }
-
-  function finishPhoneRun(event) {
-    setProgress(event.total, event.total);
-    var box = $('outcome');
-    box.innerHTML = '';
-
-    var lines = [];
-    if (event.written) {
-      lines.push('Read <strong>' + event.written + '</strong> screenshot' + (event.written === 1 ? '' : 's') +
-        ' and added ' + (event.written === 1 ? 'it' : 'them') + ' to <strong>' + NOTES_NAME + '</strong>.');
-    } else if (event.skipped) {
-      lines.push('Nothing new to read: ' + event.skipped + ' were already in the notes from an earlier run.');
-    } else {
-      lines.push('No text could be read from the screenshots you chose, so the notes file is empty.');
-    }
-    if (event.skipped && event.written) {
-      lines.push(event.skipped + ' were already in the notes from an earlier run and were not read again.');
-    }
-    if (event.failed.length) {
-      lines.push('Left alone because no text could be read: ' + event.failed.map(function (f) { return f.name; }).join(', ') + '. Nothing was deleted.');
-    }
-    if (event.stopped) {
-      lines.push('You stopped it early. What was read is kept on this phone, so choosing the rest later carries on from here.');
-    }
-    box.appendChild(banner(event.written || event.skipped ? 'ok' : 'warn', lines));
-
-    var count = event.count || 0;
-    var read = event.results || [];
-    if (count) {
-      phoneShowSaved(count + ' entr' + (count === 1 ? 'y' : 'ies') + ' ready. Tap Save the notes file to put it in your Downloads folder.');
-      $('phoneForgetRow').classList.remove('hide');
-      $('phoneForgetHint').style.display = '';
-
-      var row = document.createElement('div');
-      row.className = 'row';
-      var save = document.createElement('button');
-      save.type = 'button';
-      save.textContent = 'Save the notes file';
-      save.addEventListener('click', phoneDoSave);
-      row.appendChild(save);
-      box.appendChild(row);
-    }
-    if (read.length) {
-      var card = $('previewCard');
-      card.classList.remove('hide');
-      card.querySelector('h2.section').textContent = 'What it read from your screenshots';
-      $('previewLead').textContent = 'Check the text below. It is the same text that goes into ' + NOTES_NAME + '.';
-      var entries = $('previewEntries');
-      entries.innerHTML = '';
-      read.forEach(function (result) {
-        entries.appendChild(renderEntry(result, result.size ? sizeText(result.size) : ''));
-      });
-    } else {
-      $('previewCard').classList.add('hide');
-    }
-    $('status').textContent = event.stopped ? 'Stopped.' : 'Finished reading.';
-    phoneSetBusy(false);
-    if (count) $('outcome').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function phoneDoSave() {
-    var text = String(phoneState.notes || '');
-    if (!text.trim() || phoneState.busy) return;
-    var url = saveNotesFile(text);
-    phoneState.savedUrl = url;
-    var entries = (text.match(/^File: /gm) || []).length;
-    phoneState.count = entries || phoneState.count;
-    phoneShowSaved('Saved. ' + NOTES_NAME + ' is in your phone\'s Downloads folder.');
-    phoneSavedBox(phoneState.count, url);
-    var box = $('outcome');
-    box.innerHTML = '';
-    box.appendChild(banner('ok', [
-      '<strong>' + NOTES_NAME + ' was saved to your Downloads folder.</strong> Tap the download arrow at the top of the screen, or the notification, to open it. ' +
-      'The photos are still in your Gallery. This page cannot delete them, so use the two steps below when you are ready.'
-    ]));
-    $('phoneSavedBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  async function phoneDoForget() {
-    if (phoneState.busy) return;
-    var ok = window.confirm('Start a new notes file? What was read on this phone is forgotten, so the next file begins empty. A notes file you already saved stays in Downloads.');
-    if (!ok) return;
-    await phoneForget();
-    phoneState.notes = '';
-    phoneState.count = 0;
-    phoneState.savedUrl = '';
-    phoneState.files = [];
-    $('phoneSaved').textContent = 'Not saved yet.';
-    $('phoneSaved').classList.add('empty');
-    $('phoneSavedBox').classList.add('hide');
-    $('phoneSavedBox').innerHTML = '';
-    $('phoneForgetRow').classList.add('hide');
-    $('phoneForgetHint').style.display = 'none';
-    $('previewCard').classList.add('hide');
-    $('progressCard').classList.add('hide');
-    $('outcome').innerHTML = '';
-    $('log').innerHTML = '';
-    $('bar').style.width = '0%';
-    phoneChosenText();
-    phoneSetBusy(false);
-  }
-
-  async function initPhone() {
-    var kept = await phoneLoad();
-    if (kept && kept.notes && kept.count) {
-      phoneState.notes = kept.notes;
-      phoneState.count = kept.count;
-      phoneShowSaved(kept.count + ' screenshot' + (kept.count === 1 ? '' : 's') + ' already read on this phone and kept. Choose more to add to them, or save the notes file now.');
-      $('phoneForgetRow').classList.remove('hide');
-      $('phoneForgetHint').style.display = '';
-    }
-    phoneChosenText();
-    phoneSetBusy(false);
-  }
-
   /* ------------------------------------------------------------------ *
    * The page
    * ------------------------------------------------------------------ */
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = {
-    dir: null,
-    dirName: '',
+
+  var S = {
+    mode: 'phone',
+    files: [],
+    urls: [],
+    thumbs: {},
     busy: false,
     stop: false,
-    deletable: [],
-    notesExist: false
+    notes: '',
+    count: 0,
+    savedUrl: '',
+    dir: null,
+    deletable: []
   };
 
-  function setBusy(busy) {
-    state.busy = busy;
-    $('pick').disabled = busy;
-    $('preview').disabled = busy || !state.dir;
-    $('run').disabled = busy || !state.dir;
-    $('stop').classList.toggle('hide', !busy);
+  var SHORT = {
+    bank: 'Bank',
+    receipt: 'Receipt',
+    chat: 'Chat',
+    article: 'Idea',
+    document: 'Document',
+    other: 'Other'
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
   }
 
-  function showFolder() {
-    var box = $('folder');
-    if (state.dir) {
-      box.textContent = 'Folder chosen: ' + state.dirName;
-      box.classList.remove('empty');
-    } else {
-      box.textContent = 'No folder chosen yet.';
-      box.classList.add('empty');
+  var toastTimer = null;
+  function toast(message) {
+    var box = $('toast');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.add('on');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { box.classList.remove('on'); }, 4200);
+  }
+
+  function show(card, yes) {
+    if (!card) return;
+    card.classList.toggle('hide', !yes);
+    if (yes) {
+      card.classList.remove('enter');
+      // restart the entrance so it reads as a new state, not a jump
+      void card.offsetWidth;
+      card.classList.add('enter');
     }
   }
 
-  function logRow(name, status, reason) {
-    var list = $('log');
-    var li = document.createElement('li');
-    var tag = document.createElement('span');
-    tag.className = 'tag ' + status;
-    tag.textContent = {
-      reading: 'reading',
-      saved: 'saved',
-      'would-save': 'would save',
-      failed: 'left alone',
-      skipped: 'already saved'
-    }[status] || status;
-    var label = document.createElement('span');
-    label.className = 'name';
-    label.textContent = name + (reason ? ' — ' + reason : '');
-    li.appendChild(tag);
-    li.appendChild(label);
-    list.appendChild(li);
-    if (list.children.length > 400) list.removeChild(list.firstChild);
+  function setHero(count, note) {
+    $('heroNum').textContent = String(count);
+    $('heroLab').innerHTML = note || ('screenshot' + (count === 1 ? '' : 's') + ' in the notes');
   }
 
-  function setProgress(done, total) {
-    var percent = total ? Math.round((done / total) * 100) : 0;
-    $('bar').style.width = percent + '%';
+  /* ---------- theme ---------- */
+
+  function setTheme(name) {
+    document.documentElement.setAttribute('data-theme', name);
+    try { localStorage.setItem('sc-theme', name); } catch (err) { /* private mode */ }
   }
 
-  function fieldRows(result) {
-    var rows = [];
-    if (result.fields.amounts.length) rows.push(['Amount', result.fields.amounts.join('  |  ')]);
-    if (result.fields.dates.length) rows.push(['Date', result.fields.dates.join('  |  ')]);
-    if (result.fields.times.length) rows.push(['Time', result.fields.times.join('  |  ')]);
-    if (result.fields.refs.length) rows.push(['Reference', result.fields.refs.join('  |  ')]);
-    if (result.fields.names.length) rows.push(['Name', result.fields.names.join('  |  ')]);
-    if (result.fields.urls.length) rows.push(['Link', result.fields.urls.join('  |  ')]);
-    return rows;
-  }
-
-  function renderEntry(result, size) {
-    var wrap = document.createElement('div');
-    wrap.className = 'entry';
-
-    var head = document.createElement('div');
-    head.className = 'head';
-    var type = document.createElement('span');
-    type.className = 'type';
-    type.textContent = result.label + (result.sure ? '' : ' (best guess)');
-    var file = document.createElement('span');
-    file.className = 'file';
-    file.textContent = result.file + (size ? ' · ' + size : '');
-    head.appendChild(type);
-    head.appendChild(file);
-    wrap.appendChild(head);
-
-    var summary = document.createElement('p');
-    summary.className = 'summary';
-    summary.textContent = result.summary || '(no clear summary line found)';
-    wrap.appendChild(summary);
-
-    var rows = fieldRows(result);
-    if (rows.length) {
-      var dl = document.createElement('dl');
-      rows.forEach(function (row) {
-        var dt = document.createElement('dt');
-        dt.textContent = row[0];
-        var dd = document.createElement('dd');
-        dd.textContent = row[1];
-        dl.appendChild(dt);
-        dl.appendChild(dd);
-      });
-      wrap.appendChild(dl);
-    }
-
-    var details = document.createElement('details');
-    var sum = document.createElement('summary');
-    sum.textContent = 'The full text read from this picture';
-    var pre = document.createElement('pre');
-    pre.textContent = result.text;
-    details.appendChild(sum);
-    details.appendChild(pre);
-    wrap.appendChild(details);
-    return wrap;
-  }
-
-  function banner(kind, lines) {
-    var box = document.createElement('div');
-    box.className = 'banner ' + kind;
-    lines.forEach(function (line) {
-      var p = document.createElement('p');
-      p.innerHTML = line;
-      box.appendChild(p);
+  function initTheme() {
+    var saved = '';
+    try { saved = String(localStorage.getItem('sc-theme') || ''); } catch (err) { saved = ''; }
+    setTheme(saved === 'dark' ? 'dark' : 'light');
+    $('theme').addEventListener('click', function () {
+      var now = document.documentElement.getAttribute('data-theme');
+      setTheme(now === 'dark' ? 'light' : 'dark');
     });
-    return box;
   }
 
-  async function pickFolder() {
-    if (!window.showDirectoryPicker) {
-      $('outcome').appendChild(banner('bad', [
-        'This browser cannot open a folder. Open this page in <strong>Chrome</strong> or <strong>Edge</strong> on a computer and try again.'
-      ]));
-      return;
-    }
-    try {
-      var dir = await window.showDirectoryPicker({ id: 'screenshot-cleaner', mode: 'readwrite', startIn: 'pictures' });
-      var permission = await dir.requestPermission({ mode: 'readwrite' });
-      if (permission !== 'granted') {
-        $('outcome').appendChild(banner('warn', ['Chrome did not allow changes in that folder, so pictures could not be deleted afterwards. Choose it again and press Allow.']));
-      }
-      state.dir = dir;
-      state.dirName = dir.name;
-      state.deletable = [];
-      $('deleteCard').classList.add('hide');
-      $('previewCard').classList.add('hide');
-      $('outcome').innerHTML = '';
-      showFolder();
-      setBusy(false);
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-      $('outcome').appendChild(banner('bad', ['The folder could not be opened: ' + (err && err.message ? err.message : String(err))]));
-    }
-  }
+  /* ---------- which page ---------- */
 
-  function resetRunUi(title) {
-    $('progressCard').classList.remove('hide');
-    $('previewCard').classList.add('hide');
-    $('deleteCard').classList.add('hide');
-    $('outcome').innerHTML = '';
-    $('log').innerHTML = '';
-    $('progressTitle').textContent = title;
-    $('status').textContent = 'Starting…';
-    $('bar').style.width = '0%';
-  }
-
-  async function startRun(dryRun) {
-    if (!state.dir || state.busy) return;
-    resetRunUi(dryRun ? 'Previewing' : 'Reading the screenshots');
-    setBusy(true);
-    state.stop = false;
-    var total = 0;
-    var count = 0;
-    var started = Date.now();
-
-    try {
-      var outcome = await runPipeline(state.dir, {
-        dryRun: dryRun,
-        shouldStop: function () { return state.stop; },
-        onEvent: function (event) {
-          if (event.type === 'scan') {
-            $('status').textContent = 'Looking in the folder…';
-          } else if (event.type === 'found') {
-            total = event.total;
-            if (!total) {
-              $('status').textContent = 'There are no pictures in that folder.';
-            } else {
-              $('status').textContent = 'Found ' + total + ' picture' + (total === 1 ? '' : 's') + '. Reading the first one now. This is the slow part.';
-            }
-          } else if (event.type === 'ocr') {
-            var percent = Math.round((event.progress || 0) * 100);
-            $('status').textContent = 'Reading ' + event.name + ' (' + (count + 1) + ' of ' + total + '). Inside this picture: ' + percent + '%.';
-          } else if (event.type === 'item') {
-            if (event.status === 'reading') {
-              $('status').textContent = 'Reading ' + event.name + ' (' + (count + 1) + ' of ' + total + ')…';
-            } else {
-              count++;
-              setProgress(count, total);
-              logRow(event.name, event.status, event.reason);
-              var seconds = Math.round((Date.now() - started) / 1000);
-              $('status').textContent = count + ' of ' + total + ' done, ' + seconds + ' seconds so far.';
-            }
-          } else if (event.type === 'done') {
-            finishRun(event, dryRun);
-          }
-        }
-      });
-      return outcome;
-    } catch (err) {
-      $('outcome').appendChild(banner('bad', ['Something went wrong: ' + (err && err.message ? err.message : String(err))]));
-      $('status').textContent = 'Stopped because of an error.';
-    } finally {
-      setBusy(false);
-      if (dryRun) await stopWorker();
-    }
-  }
-
-  function finishRun(event, dryRun) {
-    setProgress(event.total, event.total);
-    var box = $('outcome');
-    box.innerHTML = '';
-
-    if (!event.total) {
-      $('status').textContent = 'Nothing to do.';
-      box.appendChild(banner('warn', [
-        'There are no .png, .jpg or .jpeg pictures in that folder.',
-        'If the screenshots are somewhere else, press <strong>Choose screenshots folder</strong> and pick the right one.'
-      ]));
-      return;
-    }
-
-    var lines = [];
-    if (dryRun) {
-      lines.push('Preview finished. <strong>Nothing was written and nothing was deleted.</strong>');
-      lines.push(event.saved + ' of ' + event.total + ' pictures could be read. ' +
-        (event.failed.length ? event.failed.length + ' would be left alone.' : 'All of them would be saved.'));
-    } else {
-      lines.push('Done. ' + event.written + ' picture' + (event.written === 1 ? '' : 's') + ' written into <strong>' + NOTES_NAME + '</strong> in the same folder.');
-      if (event.alreadySaved) lines.push(event.alreadySaved + ' were already in the notes from an earlier run.');
-      if (event.stopped) lines.push('You stopped it early, so the rest were not read. Nothing was deleted.');
-    }
-    if (event.failed.length) {
-      lines.push('Left alone because no text could be read from ' + event.failed.length + ' picture' + (event.failed.length === 1 ? '' : 's') + ': ' + event.failed.map(function (f) { return f.name; }).join(', ') + '.');
-    }
-    box.appendChild(banner(dryRun ? 'ok' : 'ok', lines));
-
-    if (dryRun) {
-      $('status').textContent = 'Preview finished. Nothing changed.';
-      var card = $('previewCard');
-      card.classList.remove('hide');
-      $('previewLead').textContent = 'This is what would go into ' + NOTES_NAME + '. The pictures stay exactly where they are.';
-      var entries = $('previewEntries');
-      entries.innerHTML = '';
-      (event.results || []).forEach(function (result) {
-        entries.appendChild(renderEntry(result, result.size ? sizeText(result.size) : ''));
-      });
-      return;
-    }
-
-    $('status').textContent = 'Finished reading.';
-    if (event.deletable && event.deletable.length) {
-      state.deletable = event.deletable;
-      var deleteCard = $('deleteCard');
-      deleteCard.classList.remove('hide');
-      $('deleteLead').innerHTML = event.deletable.length + ' picture' + (event.deletable.length === 1 ? ' has' : 's have') +
-        ' been read and written into <code>' + NOTES_NAME + '</code>, and the file was checked afterwards. Deleting them now is safe: the text stays.';
-      var button = $('delete');
-      button.disabled = false;
-      button.textContent = 'Delete ' + event.deletable.length + ' screenshot' + (event.deletable.length === 1 ? '' : 's');
-      $('deleteStatus').textContent = '';
-      deleteCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }
-
-  async function doDelete() {
-    if (!state.dir || state.busy || !state.deletable.length) return;
-    var names = state.deletable.slice();
-    setBusy(true);
-    $('delete').disabled = true;
-    $('deleteStatus').textContent = 'Deleting…';
-    try {
-      var result = await deletePictures(state.dir, names, function (progress) {
-        $('deleteStatus').textContent = progress.ok
-          ? 'Deleted ' + progress.deleted + ' of ' + progress.total + '…'
-          : 'Could not delete ' + progress.name + ', carrying on…';
-      });
-      state.deletable = [];
-      $('deleteStatus').textContent = result.deleted.length + ' of ' + names.length + ' deleted.';
-      var box = $('outcome');
-      box.innerHTML = '';
-      var lines = ['<strong>' + result.deleted.length + ' screenshot' + (result.deleted.length === 1 ? '' : 's') + ' deleted.</strong> The folder is clear and the text is in ' + NOTES_NAME + '.'];
-      if (result.failures.length) {
-        lines.push(result.failures.length + ' could not be deleted: ' + result.failures.map(function (f) { return f.name; }).join(', ') + '. They are still in the folder.');
-      }
-      box.appendChild(banner('ok', lines));
-      $('delete').textContent = 'Nothing left to delete';
-      $('deleteLead').textContent = 'All the pictures that were read have been deleted.';
-    } catch (err) {
-      $('deleteStatus').textContent = 'Deleting failed: ' + (err && err.message ? err.message : String(err));
-    } finally {
-      setBusy(false);
-      $('delete').disabled = true;
-    }
-  }
-
-  // A phone has no folder picker, so it gets the Gallery path. On a computer
-  // the folder path is exactly what it always was.
   function pickMode() {
     var forced = '';
-    try { forced = String(new URLSearchParams(location.search).get('mode') || ''); }
-    catch (err) { forced = ''; }
+    try { forced = String(new URLSearchParams(location.search).get('mode') || ''); } catch (err) { forced = ''; }
     if (forced === 'phone' || forced === 'desktop') return forced;
     var ua = navigator.userAgent || '';
-    if (/Android/i.test(ua)) return 'phone';
-    if (/iPhone|iPod|iPad/i.test(ua)) return 'phone';
+    if (/Android|iPhone|iPod|iPad/i.test(ua)) return 'phone';
     if (/Mobile/i.test(ua)) return 'phone';
     if (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua)) return 'phone';
     return 'desktop';
   }
 
-  var MODE = pickMode();
-
   function applyMode() {
-    var desktop = $('desktopApp');
-    var mobile = $('phoneApp');
-    if (!desktop || !mobile) {
-      // An older page without the phone markup: leave the folder page alone.
-      document.documentElement.setAttribute('data-mode', 'desktop');
-      return false;
-    }
-    var phone = MODE === 'phone';
-    desktop.classList.toggle('hide', phone);
-    mobile.classList.toggle('hide', !phone);
-    $('fineDesktop').classList.toggle('hide', phone);
-    $('finePhone').classList.toggle('hide', !phone);
-    $('phoneDeleteCard').classList.toggle('hide', !phone);
-    document.documentElement.setAttribute('data-mode', MODE);
-    return true;
+    S.mode = pickMode();
+    document.documentElement.setAttribute('data-mode', S.mode);
+    $('phoneView').classList.toggle('hide', S.mode !== 'phone');
+    $('deskView').classList.toggle('hide', S.mode !== 'desktop');
   }
 
-  var MODE_READY = applyMode();
+  /* ---------- choosing pictures ---------- */
 
-  if (MODE === 'phone' && MODE_READY && $('phonePick') && $('phonePickFiles')) {
-    $('phonePick').addEventListener('change', function (event) { addPhoneFiles(event.target.files); });
-    $('phonePickFiles').addEventListener('change', function (event) { addPhoneFiles(event.target.files); });
-    $('phoneClear').addEventListener('click', function () {
-      if (phoneState.busy) return;
-      phoneState.files = [];
-      $('phonePick').value = '';
-      phoneChosenText();
-      phoneSetBusy(false);
-    });
-    $('phoneRead').addEventListener('click', function () { startPhoneRun(); });
-    $('phoneStop').addEventListener('click', function () {
-      phoneState.stop = true;
-      $('status').textContent = 'Stopping after this picture. What is read so far is kept.';
-    });
-    $('phoneSave').addEventListener('click', phoneDoSave);
-    $('phoneForget').addEventListener('click', function () { phoneDoForget(); });
-    initPhone().catch(function () { /* the page still works without the kept run */ });
-  } else {
-    $('pick').addEventListener('click', pickFolder);
-    $('preview').addEventListener('click', function () { startRun(true); });
-    $('run').addEventListener('click', function () { startRun(false); });
-    $('stop').addEventListener('click', function () {
-      state.stop = true;
-      $('status').textContent = 'Stopping after this picture…';
-    });
-    $('delete').addEventListener('click', doDelete);
+  var PICTURE_RE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i;
 
+  function isPicture(file) {
+    if (!file) return false;
+    if (/^image\//i.test(file.type || '')) return true;
+    return PICTURE_RE.test(file.name || '');
+  }
+
+  function dropThumbs() {
+    S.urls.forEach(function (url) {
+      try { URL.revokeObjectURL(url); } catch (err) { /* already gone */ }
+    });
+    S.urls = [];
+    S.thumbs = {};
+  }
+
+  function thumbFor(file) {
+    if (!file) return '';
+    if (!S.thumbs[file.name]) {
+      var url = URL.createObjectURL(file);
+      S.urls.push(url);
+      S.thumbs[file.name] = url;
+    }
+    return S.thumbs[file.name];
+  }
+
+  function renderThumbs() {
+    var box = $('thumbs');
+    box.innerHTML = '';
+    var shown = Math.min(S.files.length, 8);
+    for (var i = 0; i < shown; i++) {
+      var cell = el('div', 'thumb');
+      var img = el('img');
+      img.src = thumbFor(S.files[i]);
+      img.alt = '';
+      cell.appendChild(img);
+      box.appendChild(cell);
+    }
+    if (S.files.length > shown) {
+      box.appendChild(el('div', 'thumb more', '+' + (S.files.length - shown)));
+    }
+  }
+
+  function addFiles(list) {
+    var all = Array.prototype.slice.call(list || []).filter(Boolean);
+    if (!all.length) return;
+
+    var pictures = all.filter(isPicture);
+    var notPictures = all.length - pictures.length;
+    var seen = {};
+    S.files.forEach(function (file) { seen[file.name + '|' + file.size] = true; });
+
+    var added = 0;
+    pictures.forEach(function (file) {
+      var key = file.name + '|' + file.size;
+      if (seen[key]) return;
+      seen[key] = true;
+      S.files.push(file);
+      added++;
+    });
+
+    if (!added) {
+      toast(notPictures
+        ? 'Nothing there was a picture. Open the Screenshots folder itself.'
+        : 'Those are already in the list.');
+      return;
+    }
+
+    $('chosenTitle').textContent = S.files.length + (S.files.length === 1 ? ' screenshot' : ' screenshots');
+    renderThumbs();
+    show($('getCard'), false);
+    show($('chosenCard'), true);
+    if (notPictures) toast(notPictures + ' file' + (notPictures === 1 ? ' was' : 's were') + ' not a picture, so it was left out.');
+    $('chosenCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function clearChosen() {
+    S.files = [];
+    dropThumbs();
+    $('thumbs').innerHTML = '';
+    show($('chosenCard'), false);
+    show($('getCard'), true);
+  }
+
+  /* ---------- one row in the results ---------- */
+
+  function factRow(result) {
+    var box = el('div', 'row-facts');
+    var fields = result.fields || {};
+    var facts = [];
+    if (fields.amounts && fields.amounts.length) facts.push(fields.amounts[0]);
+    if (fields.dates && fields.dates.length) facts.push(fields.dates[0]);
+    if (fields.refs && fields.refs.length) facts.push(fields.refs[0]);
+    facts.slice(0, 3).forEach(function (fact) {
+      box.appendChild(el('span', 'fact', fact));
+    });
+    return facts.length ? box : null;
+  }
+
+  function addRow(target, result, file, kind) {
+    var row = el('li', 'row');
+    var cell = el('div', 'row-thumb');
+    var url = file ? thumbFor(file) : '';
+    if (url) {
+      var img = el('img');
+      img.src = url;
+      img.alt = '';
+      cell.appendChild(img);
+    }
+    row.appendChild(cell);
+
+    var body = el('div', 'row-body');
+    var top = el('div', 'row-top');
+    var label = kind === 'failed' ? 'Left alone' : (SHORT[result.type] || 'Other');
+    var chip = el('span', 'chip' + (kind === 'failed' ? ' grey' : ''), label);
+    top.appendChild(chip);
+    var name = file ? file.name : (result.file || '');
+    if (name) {
+      var nameEl = el('span', 'row-name', name);
+      nameEl.title = name;
+      top.appendChild(nameEl);
+    }
+    body.appendChild(top);
+
+    var summary = kind === 'failed'
+      ? (result.reason || 'No readable text was found in it.')
+      : (result.summary || result.keys && result.keys[0] || 'No summary.');
+    body.appendChild(el('p', 'row-sum', summary));
+
+    if (kind !== 'failed') {
+      var facts = factRow(result);
+      if (facts) body.appendChild(facts);
+    }
+
+    row.appendChild(body);
+    target.appendChild(row);
+  }
+
+  /* ---------- the phone run ---------- */
+
+  function setRunProgress(done, total) {
+    var pct = total ? Math.round((done / total) * 100) : 0;
+    $('runBar').style.width = pct + '%';
+    $('runPct').textContent = pct + '%';
+    $('runCount').textContent = done + ' of ' + total;
+  }
+
+  async function startPhoneRun() {
+    if (S.busy || !S.files.length) return;
+    S.busy = true;
+    S.stop = false;
+
+    var total = S.files.length;
+    var done = 0;
+    var started = Date.now();
+
+    show($('chosenCard'), false);
+    show($('doneCard'), false);
+    show($('runCard'), true);
+    $('rows').innerHTML = '';
+    show($('resultsWrap'), true);
+    setRunProgress(0, total);
+    $('runFile').textContent = 'Getting the reader ready…';
+
+    try {
+      var outcome = await readPhoneFiles(S.files, {
+        shouldStop: function () { return S.stop; },
+        onEvent: function (event) {
+          if (event.type === 'found') {
+            $('runFile').textContent = 'Reading ' + event.total + ' screenshot' + (event.total === 1 ? '' : 's') + '…';
+          } else if (event.type === 'resume') {
+            toast(event.count + ' from an earlier run are already in the notes.');
+          } else if (event.type === 'ocr') {
+            $('runFile').textContent = event.name + ' · ' + Math.round((event.progress || 0) * 100) + '%';
+          } else if (event.type === 'item') {
+            if (event.status === 'reading') {
+              $('runFile').textContent = 'Reading ' + event.name;
+            } else {
+              done++;
+              setRunProgress(done, total);
+              $('runFile').textContent = event.name;
+              var file = null;
+              for (var i = 0; i < S.files.length; i++) {
+                if (S.files[i].name === event.name) { file = S.files[i]; break; }
+              }
+              if (event.status === 'saved' && event.result) {
+                addRow($('rows'), event.result, file, 'saved');
+              } else if (event.status === 'failed') {
+                addRow($('rows'), { type: 'other', reason: event.reason }, file, 'failed');
+              }
+              if (event.keptOnPhone === false) {
+                $('runFile').textContent = event.name + ' (keep this page open)';
+              }
+              var seconds = Math.round((Date.now() - started) / 1000);
+              var left = Math.max(0, total - done);
+              if (left) {
+                var each = seconds / Math.max(1, done);
+                var eta = Math.round(each * left);
+                $('runCount').textContent = done + ' of ' + total + ' · ' + (eta < 60 ? eta + 's' : Math.round(eta / 60) + 'm left');
+              }
+            }
+          }
+        }
+      });
+
+      S.notes = outcome.notes;
+      S.count = outcome.count;
+      finishPhoneRun(outcome);
+    } catch (err) {
+      show($('runCard'), false);
+      show($('doneCard'), true);
+      $('doneLine').textContent = 'The reader stopped';
+      toast(err && err.message ? err.message : 'Something went wrong reading those pictures.');
+      show($('chosenCard'), true);
+    } finally {
+      S.busy = false;
+      stopWorker();
+    }
+  }
+
+  function finishPhoneRun(outcome) {
+    setRunProgress(outcome.total, outcome.total);
+    show($('runCard'), false);
+
+    var wrote = outcome.written || 0;
+    var skipped = outcome.skipped || 0;
+    var failed = outcome.failed || [];
+
+    if (wrote) {
+      $('doneLine').textContent = wrote + (wrote === 1 ? ' screenshot read' : ' screenshots read');
+    } else if (skipped) {
+      $('doneLine').textContent = 'Nothing new to read';
+    } else {
+      $('doneLine').textContent = 'No text found';
+    }
+    show($('doneCard'), true);
+
+    setHero(outcome.count || 0);
+    $('save').disabled = !String(S.notes || '').trim();
+
+    if (skipped) toast(skipped + ' were already in the notes from an earlier run.');
+    if (failed.length) toast(failed.length + ' had no readable text, so ' + (failed.length === 1 ? 'it was' : 'they were') + ' left alone.');
+
+    if (outcome.count) {
+      show($('resultsWrap'), true);
+      $('resultsTitle').textContent = 'What it read';
+    }
+    if (wrote) $('doneCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  /* ---------- saving ---------- */
+
+  function doSave() {
+    var text = String(S.notes || '');
+    if (!text.trim() || S.busy) return;
+
+    var url = saveNotesFile(text);
+    S.savedUrl = url;
+    var entries = (text.match(/^File: /gm) || []).length || S.count;
+
+    var box = $('savedBox');
+    box.innerHTML = '';
+    box.classList.remove('hide');
+
+    var panel = el('div', 'saved-box');
+    panel.innerHTML = '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.7 2.6L16 9.6"/></svg>';
+    var words = el('div');
+    var title = el('b', null, 'Saved to Downloads');
+    var line = el('span', null, entries + ' entr' + (entries === 1 ? 'y' : 'ies') + ' in ' + NOTES_NAME + '. Open it from the download arrow at the top of your screen, or from Files › Downloads.');
+    words.appendChild(title);
+    words.appendChild(line);
+    panel.appendChild(words);
+    box.appendChild(panel);
+
+    var actions = el('div', 'saved-actions');
+    var open = el('a', 'link', 'Open it now');
+    open.href = url;
+    open.target = '_blank';
+    open.rel = 'noopener';
+    open.style.textDecoration = 'none';
+    actions.appendChild(open);
+    var fresh = el('button', 'link', 'Start a new file');
+    fresh.type = 'button';
+    fresh.addEventListener('click', doForget);
+    actions.appendChild(fresh);
+    box.appendChild(actions);
+
+    $('save').disabled = true;
+    $('deleteCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  async function doForget() {
+    if (S.busy) return;
+    var ok = window.confirm('Start a new notes file? What was read on this phone is forgotten, so the next one begins empty. A notes file you already saved stays in Downloads.');
+    if (!ok) return;
+    await phoneForget();
+    S.notes = '';
+    S.count = 0;
+    S.savedUrl = '';
+    S.files = [];
+    dropThumbs();
+    $('thumbs').innerHTML = '';
+    $('rows').innerHTML = '';
+    $('savedBox').classList.add('hide');
+    $('savedBox').innerHTML = '';
+    $('save').disabled = true;
+    show($('resultsWrap'), false);
+    show($('doneCard'), false);
+    show($('chosenCard'), false);
+    show($('getCard'), true);
+    setHero(0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function initPhone() {
+    setHero(0);
+    $('save').disabled = true;
+    var kept = await phoneLoad();
+    if (kept && kept.notes && kept.count) {
+      S.notes = kept.notes;
+      S.count = kept.count;
+      setHero(kept.count, kept.count + ' in the notes · <b>not saved yet</b>');
+      show($('doneCard'), true);
+      $('doneLine').textContent = kept.count + (kept.count === 1 ? ' screenshot kept' : ' screenshots kept');
+      $('save').disabled = false;
+    }
+  }
+
+  /* ---------- the desktop run ---------- */
+
+  function deskProgress(done, total) {
+    var pct = total ? Math.round((done / total) * 100) : 0;
+    $('dBar').style.width = pct + '%';
+    $('dPct').textContent = pct + '%';
+    $('dCount').textContent = done + ' of ' + total;
+  }
+
+  async function pickFolder() {
     if (!window.showDirectoryPicker) {
-      $('outcome').appendChild(banner('warn', [
-        'This browser cannot open a folder. Open this page in <strong>Chrome</strong> or <strong>Edge</strong> on a computer.'
-      ]));
+      toast('This browser cannot open a folder. Use Chrome or Edge on a computer.');
+      return;
+    }
+    try {
+      S.dir = await window.showDirectoryPicker({ id: 'screenshot-cleaner', mode: 'readwrite', startIn: 'pictures' });
+    } catch (err) {
+      return;
+    }
+    $('folder').textContent = S.dir.name;
+    $('folder').style.color = 'var(--ink)';
+    show($('dRunCard'), true);
+    $('dStatus').textContent = 'Press save to read every picture in this folder, or preview first.';
+    $('dCount').textContent = 'Ready';
+  }
+
+  async function startDeskRun(dryRun) {
+    if (!S.dir || S.busy) return;
+    S.busy = true;
+    S.stop = false;
+    $('run').disabled = true;
+    $('preview').disabled = true;
+    $('pick').disabled = true;
+    show($('dStop'), true);
+    show($('dDoneCard'), false);
+    $('dRows').innerHTML = '';
+    show($('dResultsWrap'), true);
+    deskProgress(0, 0);
+    $('dStatus').textContent = 'Looking in the folder…';
+
+    var total = 0;
+    var done = 0;
+
+    try {
+      var outcome = await runPipeline(S.dir, {
+        dryRun: dryRun,
+        shouldStop: function () { return S.stop; },
+        onEvent: function (event) {
+          if (event.type === 'found') {
+            total = event.total;
+            deskProgress(0, total);
+            $('dStatus').textContent = total
+              ? total + ' picture' + (total === 1 ? '' : 's') + ' in the folder.'
+              : 'There are no pictures in this folder.';
+          } else if (event.type === 'ocr') {
+            $('dStatus').textContent = event.name + ' · ' + Math.round((event.progress || 0) * 100) + '%';
+          } else if (event.type === 'item') {
+            if (event.status === 'reading') {
+              $('dStatus').textContent = 'Reading ' + event.name;
+            } else {
+              done++;
+              deskProgress(done, total);
+              $('dStatus').textContent = event.name;
+              if (event.result) addRow($('dRows'), event.result, null, 'saved');
+              else if (event.status === 'failed') addRow($('dRows'), { type: 'other', reason: event.reason, file: event.name }, null, 'failed');
+            }
+          }
+        }
+      });
+
+      S.deletable = outcome.deletable || [];
+      $('run').disabled = false;
+      $('preview').disabled = false;
+      $('pick').disabled = false;
+
+      if (dryRun) {
+        $('dStatus').textContent = 'Preview finished. Nothing was written and nothing was deleted.';
+        $('dDoneCard').classList.add('hide');
+      } else {
+        var wrote = outcome.done.length;
+        $('dStatus').textContent = wrote
+          ? 'Saved ' + wrote + ' entr' + (wrote === 1 ? 'y' : 'ies') + ' into ' + NOTES_NAME + '.'
+          : 'Nothing new was written.';
+        $('dDoneLead').textContent = wrote
+          ? 'Every entry was read back from ' + NOTES_NAME + ' and checked, so the text is really there. The pictures can go now.'
+          : 'Nothing new was written to ' + NOTES_NAME + '.';
+        show($('dDoneCard'), wrote > 0);
+        $('dDelete').disabled = !S.deletable.length;
+      }
+    } catch (err) {
+      $('dStatus').textContent = 'Stopped: ' + (err && err.message ? err.message : String(err));
+      $('run').disabled = false;
+      $('preview').disabled = false;
+      $('pick').disabled = false;
+    } finally {
+      S.busy = false;
+      show($('dStop'), false);
+      stopWorker();
     }
   }
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () { /* offline copy is a bonus */ });
-    });
+  async function deskDelete() {
+    if (!S.dir || !S.deletable.length || S.busy) return;
+    S.busy = true;
+    $('dDelete').disabled = true;
+    $('dStatus').textContent = 'Deleting…';
+    try {
+      var outcome = await deletePictures(S.dir, S.deletable, function (progress) {
+        $('dStatus').textContent = 'Deleted ' + progress.deleted + ' of ' + progress.total + ' · ' + progress.name;
+      });
+      $('dDoneLead').textContent = outcome.deleted.length + ' screenshot' + (outcome.deleted.length === 1 ? '' : 's') +
+        ' deleted. The folder is clear and the text is in ' + NOTES_NAME + '.' +
+        (outcome.failures.length ? ' ' + outcome.failures.length + ' could not be deleted and are still in the folder.' : '');
+      $('dStatus').textContent = 'Finished.';
+      S.deletable = [];
+    } catch (err) {
+      $('dStatus').textContent = 'Deleting failed: ' + (err && err.message ? err.message : String(err));
+    } finally {
+      S.busy = false;
+    }
   }
+
+  /* ---------- wiring ---------- */
+
+  function wire() {
+    initTheme();
+    applyMode();
+
+    $('theme').setAttribute('type', 'button');
+
+    if (S.mode === 'phone') {
+      $('openFolders').addEventListener('click', function () { $('pickFiles').click(); });
+      $('openGallery').addEventListener('click', function () { $('pickGallery').click(); });
+
+      $('pickFiles').addEventListener('change', function (event) {
+        var picked = event.target.files;
+        addFiles(picked);
+        event.target.value = '';
+      });
+      $('pickGallery').addEventListener('change', function (event) {
+        var picked = event.target.files;
+        addFiles(picked);
+        event.target.value = '';
+      });
+
+      $('clear').addEventListener('click', clearChosen);
+      $('addMore').addEventListener('click', function () { $('pickFiles').click(); });
+      $('read').addEventListener('click', function () { startPhoneRun(); });
+      $('stop').addEventListener('click', function () {
+        S.stop = true;
+        $('runFile').textContent = 'Stopping after this picture. What is read is kept.';
+      });
+      $('save').addEventListener('click', doSave);
+
+      initPhone().catch(function () { /* the page still works without a kept run */ });
+    } else {
+      $('pick').addEventListener('click', pickFolder);
+      $('pickFilesDesk').addEventListener('click', function () { $('pickFiles2').click(); });
+      $('pickFiles2').addEventListener('change', function (event) {
+        var picked = event.target.files;
+        if (picked && picked.length) {
+          $('folder').textContent = picked.length + ' picture' + (picked.length === 1 ? '' : 's') + ' chosen one by one. Choose the folder instead to save and clear in place.';
+          $('folder').style.color = 'var(--ink)';
+        }
+        event.target.value = '';
+        toast('Saving in place needs the folder. Use "Choose the screenshots folder".');
+      });
+      $('run').addEventListener('click', function () { startDeskRun(false); });
+      $('preview').addEventListener('click', function () { startDeskRun(true); });
+      $('dStop').addEventListener('click', function () {
+        S.stop = true;
+        $('dStatus').textContent = 'Stopping after this picture…';
+      });
+      $('dDelete').addEventListener('click', deskDelete);
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () { /* offline copy is a bonus */ });
+      });
+    }
+  }
+
+  wire();
 
   window.__screenshotCleaner = {
     version: VERSION,
-    mode: MODE,
+    mode: S.mode,
     runPipeline: runPipeline,
-    deletePictures: deletePictures,
     analyse: analyse,
-    classify: classify,
-    summarise: summarise,
-    findAmounts: findAmounts,
-    findDates: findDates,
-    findRefs: findRefs,
-    savedKeysFrom: savedKeysFrom,
     entryFor: entryFor,
-    notesHeader: notesHeader,
-    notesName: NOTES_NAME,
-    startWorker: startWorker,
-    stopWorker: stopWorker,
     readPicture: readPicture,
-    prepareCanvas: prepareCanvas,
-    state: state,
-    ui: { startRun: startRun, doDelete: doDelete, renderEntry: renderEntry, finishRun: finishRun },
     phone: {
+      addFiles: addFiles,
       readFiles: readPhoneFiles,
       saveNotes: saveNotesFile,
-      addFiles: addPhoneFiles,
       load: phoneLoad,
       forget: phoneForget,
-      header: notesHeaderPhone,
-      sort: sortPictures,
-      state: phoneState,
-      start: startPhoneRun
+      state: S
     }
   };
 })();
