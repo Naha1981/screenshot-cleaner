@@ -107,10 +107,33 @@
   .hide { display: none !important; }
   .fine { font-size: 14px; color: var(--ink-3); margin: 26px 0 0; }
   a { color: var(--accent); }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  label.picklabel {
+    display: inline-flex; align-items: center; justify-content: center;
+    font: inherit; font-weight: 600; border-radius: 11px; border: 1px solid transparent;
+    padding: 13px 20px; min-height: 50px; cursor: pointer; text-align: center;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  label.picklabel:focus-visible { outline: 3px solid #9dbcff; outline-offset: 2px; }
+  .taps { margin: 10px 0 12px; padding-left: 22px; font-size: 16px; }
+  .taps li { margin: 0 0 10px; }
+  .taps li:last-child { margin-bottom: 0; }
+  .hint { font-size: 15px; color: var(--ink-2); margin: 12px 0 0; }
+  .folder .name { font-size: 14.5px; color: var(--ink-3); margin-top: 2px; }
+  #outcome > .row { margin: 0 0 18px; }
+  .savedbox { margin-top: 12px; }
+  .savedbox p { margin: 0 0 8px; font-size: 15.5px; color: var(--ink-2); }
+  .savedbox p:last-child { margin-bottom: 0; }
+  .savedbox a { font-weight: 600; }
 </style>
 </head>
 <body>
 <div class="wrap">
+
+  <div id="desktopApp">
 
   <h1>Screenshot Cleaner</h1>
   <p class="lead">Turns the screenshots in a folder into one text file you can keep, then clears the screenshots out of the folder.</p>
@@ -148,6 +171,58 @@
     </ol>
   </div>
 
+  </div><!-- /desktopApp -->
+
+  <div id="phoneApp" class="hide">
+
+    <h1>Screenshot Cleaner</h1>
+    <p class="lead">Turns the screenshots you pick from your Gallery into one text file you can keep, then tells you how to clear the screenshots away yourself.</p>
+
+    <div class="promise">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:0 0 auto;margin-top:3px"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      <span><strong>Nothing leaves this phone.</strong> The reading happens inside this browser tab. Your pictures and the text are never uploaded, and there is no account, no key and no server holding your data.</span>
+    </div>
+
+    <div class="card">
+      <ol class="steps">
+        <li>
+          <h2>Choose your screenshots</h2>
+          <p>This opens your Gallery. Tick the screenshots you want, then tap Done. You can pick a lot at once, and you can come back for more.</p>
+          <div class="row">
+            <label class="picklabel" for="phonePick">Choose screenshots</label>
+            <input id="phonePick" class="sr-only" type="file" accept="image/*" multiple>
+          </div>
+          <div class="folder empty" id="phoneChosen">No screenshots chosen yet.</div>
+          <div class="row hide" id="phoneClearRow">
+            <button id="phoneClear" class="secondary" type="button">Clear the list</button>
+          </div>
+        </li>
+        <li>
+          <h2>Read them</h2>
+          <p>Each screenshot is read here on the phone, one at a time, so the page keeps up. Keep this page open while it works. Anything already read stays read, even if you stop or close the page.</p>
+          <div class="row">
+            <button id="phoneRead" type="button" disabled>Read the screenshots</button>
+            <button id="phoneStop" class="secondary hide" type="button">Stop</button>
+          </div>
+        </li>
+        <li>
+          <h2>Save the notes file</h2>
+          <p>The file is called <code>Screenshot notes.txt</code>. It saves into your phone's <strong>Downloads</strong> folder, and the page tells you when it is there.</p>
+          <div class="row">
+            <button id="phoneSave" type="button" disabled>Save the notes file</button>
+          </div>
+          <div class="folder empty" id="phoneSaved">Not saved yet.</div>
+          <div class="savedbox hide" id="phoneSavedBox"></div>
+          <div class="row hide" id="phoneForgetRow">
+            <button id="phoneForget" class="secondary" type="button">Start a new notes file</button>
+          </div>
+          <p class="hint" id="phoneForgetHint" style="display:none">Starting a new file forgets what was read on this phone, so the next one begins empty. A notes file you already saved is not touched.</p>
+        </li>
+      </ol>
+    </div>
+
+  </div><!-- /phoneApp -->
+
   <div class="card hide" id="progressCard">
     <h2 class="section" id="progressTitle">Working</h2>
     <div class="bar"><i id="bar"></i></div>
@@ -173,7 +248,20 @@
     <div class="entries" id="previewEntries"></div>
   </div>
 
-  <p class="fine">The tool works on pictures only: .png, .jpg, .jpeg and .webp. It never touches other files in the folder, and it never deletes a picture it could not read. Needs Chrome or Edge on a computer, because it uses the browser's own file access.</p>
+  <div class="card hide" id="phoneDeleteCard">
+    <h2 class="section">This page cannot delete your photos</h2>
+    <p>Android does not let a web page delete pictures in your Gallery. No page can, so this one does not pretend to try, and it will never say it deleted something it did not.</p>
+    <p>Once your notes file is saved, the text is safe. When you want the screenshots gone, do it yourself in two steps:</p>
+    <ol class="taps">
+      <li>Open your Gallery app (it is called Photos on some phones) and tap and hold one of the screenshots until it is ticked. Then tap each of the others so they are ticked too.</li>
+      <li>Tap <strong>Delete</strong> (the bin) and confirm.</li>
+    </ol>
+    <p class="muted">That is all it takes. Nothing else on your phone is touched.</p>
+  </div>
+
+  <p class="fine" id="fineDesktop">The tool works on pictures only: .png, .jpg, .jpeg and .webp. It never touches other files in the folder, and it never deletes a picture it could not read. Needs Chrome or Edge on a computer, because it uses the browser's own file access.</p>
+
+  <p class="fine hide" id="finePhone">Reads the pictures your Gallery hands over. It never sends anything anywhere, and it cannot delete your photos, because Android does not allow a web page to do that. The notes file lands in your Downloads folder. Made for Chrome on Android. <a href="?mode=desktop">On a computer? Use the folder version.</a></p>
 </div>
 
 <script src="app.js"></script>
