@@ -1163,7 +1163,11 @@
     var chip = el('span', 'chip' + (kind === 'failed' ? ' grey' : ''), label);
     top.appendChild(chip);
     var name = file ? file.name : (result.file || '');
-    if (name) top.appendChild(el('span', 'row-name', name));
+    if (name) {
+      var nameEl = el('span', 'row-name', name);
+      nameEl.title = name;
+      top.appendChild(nameEl);
+    }
     body.appendChild(top);
 
     var summary = kind === 'failed'
