@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screenshot Cleaner</title>
+<style>
+  :root {
+    --ink: #12161c;
+    --ink-2: #4a5563;
+    --ink-3: #6d7887;
+    --line: #dfe4ea;
+    --page: #f4f6f8;
+    --card: #ffffff;
+    --accent: #0b5fff;
+    --accent-ink: #ffffff;
+    --ok: #0f7a3d;
+    --warn: #8a5a00;
+    --bad: #b3261e;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 34px 22px 90px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .lead { font-size: 18px; color: var(--ink-2); margin: 0 0 22px; max-width: 60ch; }
+  .promise {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: #eef4ff; border: 1px solid #d3e0fb; border-radius: var(--radius);
+    padding: 14px 16px; margin: 0 0 26px; color: #10306b; font-size: 16px;
+  }
+  .promise strong { font-weight: 650; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 22px; margin: 0 0 18px;
+  }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .steps > li { position: relative; padding: 0 0 22px 46px; }
+  .steps > li:last-child { padding-bottom: 0; }
+  .steps > li::before {
+    counter-increment: s; content: counter(s);
+    position: absolute; left: 0; top: -2px;
+    width: 30px; height: 30px; border-radius: 50%;
+    background: #eef1f5; color: var(--ink-2);
+    font-size: 15px; font-weight: 650;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .steps p { margin: 6px 0 0; color: var(--ink-3); font-size: 15.5px; }
+  .steps h2 { font-size: 17.5px; margin: 0; font-weight: 600; }
+  button {
+    font: inherit; font-weight: 600; border-radius: 11px; border: 1px solid transparent;
+    padding: 13px 20px; min-height: 50px; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  button.secondary { background: #fff; color: var(--ink); border-color: #c8d0da; }
+  button.danger { background: #b3261e; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  button:focus-visible { outline: 3px solid #9dbcff; outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px; }
+  .folder {
+    font-size: 15.5px; color: var(--ink-2); margin-top: 10px;
+    padding: 10px 12px; background: #f7f9fb; border: 1px dashed #ccd4de; border-radius: 10px;
+    word-break: break-word;
+  }
+  .folder.empty { color: var(--ink-3); }
+  .bar { height: 10px; background: #e8ecf1; border-radius: 99px; overflow: hidden; margin: 14px 0 10px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 180ms ease; }
+  .status { font-size: 15.5px; color: var(--ink-2); min-height: 24px; }
+  .muted { color: var(--ink-3); font-size: 14.5px; }
+  .log { margin: 12px 0 0; padding: 0; list-style: none; font-size: 15px; }
+  .log li { padding: 7px 0; border-top: 1px solid #eef1f4; display: flex; gap: 10px; align-items: baseline; }
+  .log li:first-child { border-top: 0; }
+  .log .tag { font-size: 13px; font-weight: 650; padding: 2px 8px; border-radius: 99px; background: #eef1f5; color: var(--ink-2); white-space: nowrap; }
+  .log .tag.saved { background: #e3f5ea; color: var(--ok); }
+  .log .tag.failed { background: #fdeceb; color: var(--bad); }
+  .log .tag.skipped { background: #fff4e0; color: var(--warn); }
+  .log .name { word-break: break-all; }
+  h2.section { font-size: 20px; margin: 0 0 4px; }
+  .entries { margin: 16px 0 0; }
+  .entry { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 12px; }
+  .entry .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+  .entry .type { font-size: 13px; font-weight: 650; letter-spacing: 0.02em; text-transform: uppercase; color: var(--accent); }
+  .entry .file { font-size: 14px; color: var(--ink-3); word-break: break-all; }
+  .entry .summary { margin: 8px 0 0; }
+  .entry dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; font-size: 15px; }
+  .entry dt { color: var(--ink-3); }
+  .entry dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .entry pre {
+    margin: 12px 0 0; padding: 12px; background: #f7f9fb; border-radius: 10px;
+    font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: #2b3440;
+  }
+  details > summary { cursor: pointer; font-size: 14.5px; color: var(--ink-3); margin-top: 10px; }
+  .banner { border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; font-size: 16px; }
+  .banner.ok { background: #e6f6ec; border: 1px solid #bfe6cd; color: #0b5a2e; }
+  .banner.bad { background: #fdecea; border: 1px solid #f6c7c2; color: #8c1d18; }
+  .banner.warn { background: #fff6e5; border: 1px solid #f0dcb4; color: #6d4700; }
+  .banner p { margin: 0 0 8px; }
+  .banner p:last-child { margin: 0; }
+  .count { font-variant-numeric: tabular-nums; }
+  .hide { display: none !important; }
+  .fine { font-size: 14px; color: var(--ink-3); margin: 26px 0 0; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Screenshot Cleaner</h1>
+  <p class="lead">Turns the screenshots in a folder into one text file you can keep, then clears the screenshots out of the folder.</p>
+
+  <div class="promise">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex:0 0 auto;margin-top:3px"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+    <span><strong>Nothing leaves this computer.</strong> The reading happens inside this browser tab. Your pictures and the text are never uploaded, and there is no account, no key and no server holding your data.</span>
+  </div>
+
+  <div class="card">
+    <ol class="steps">
+      <li>
+        <h2>Choose the folder your screenshots land in</h2>
+        <p>Pick the folder on this computer. Chrome will ask you to allow it. That permission is what lets the tool read the pictures and delete them afterwards.</p>
+        <div class="row">
+          <button id="pick" type="button">Choose screenshots folder</button>
+        </div>
+        <div class="folder empty" id="folder">No folder chosen yet.</div>
+      </li>
+      <li>
+        <h2>Preview first (nothing is changed)</h2>
+        <p>Reads every screenshot and shows you the exact text it would save and the exact pictures it would delete. Nothing is written and nothing is deleted.</p>
+        <div class="row">
+          <button id="preview" class="secondary" type="button" disabled>Preview, change nothing</button>
+        </div>
+      </li>
+      <li>
+        <h2>Save the text and clear the folder</h2>
+        <p>Reads each screenshot, writes it into <code>Screenshot notes.txt</code> in the same folder, checks it landed, and only then offers to delete the pictures it has read.</p>
+        <div class="row">
+          <button id="run" type="button" disabled>Save text and clear folder</button>
+          <button id="stop" class="secondary hide" type="button">Stop</button>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="card hide" id="progressCard">
+    <h2 class="section" id="progressTitle">Working</h2>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="status" id="status">Starting…</div>
+    <ul class="log" id="log"></ul>
+  </div>
+
+  <div id="outcome"></div>
+
+  <div class="card hide" id="deleteCard">
+    <h2 class="section">The text is saved</h2>
+    <p id="deleteLead">Every screenshot below has been read and written into <code>Screenshot notes.txt</code>. The file was opened again and each entry was checked, so the text is really there.</p>
+    <p class="muted" id="deleteNote">Deleting removes the picture files from this folder. The text stays. Deletion happens one file at a time and stops if anything goes wrong.</p>
+    <div class="row">
+      <button id="delete" class="danger" type="button">Delete screenshots</button>
+    </div>
+    <div class="status" id="deleteStatus" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card hide" id="previewCard">
+    <h2 class="section">What would happen</h2>
+    <p class="muted" id="previewLead"></p>
+    <div class="entries" id="previewEntries"></div>
+  </div>
+
+  <p class="fine">The tool works on pictures only: .png, .jpg, .jpeg and .webp. It never touches other files in the folder, and it never deletes a picture it could not read. Needs Chrome or Edge on a computer, because it uses the browser's own file access.</p>
+</div>
+
+<script src="tesseract.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
