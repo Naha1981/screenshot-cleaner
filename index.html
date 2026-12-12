@@ -117,6 +117,7 @@
     padding: 13px 20px; min-height: 50px; cursor: pointer; text-align: center;
     background: var(--accent); color: var(--accent-ink);
   }
+  label.picklabel.secondary { background: #fff; color: var(--ink); border-color: #c8d0da; }
   label.picklabel:focus-visible { outline: 3px solid #9dbcff; outline-offset: 2px; }
   .taps { margin: 10px 0 12px; padding-left: 22px; font-size: 16px; }
   .taps li { margin: 0 0 10px; }
@@ -192,6 +193,11 @@
             <label class="picklabel" for="phonePick">Choose screenshots</label>
             <input id="phonePick" class="sr-only" type="file" accept="image/*" multiple>
           </div>
+          <div class="row">
+            <label class="picklabel secondary" for="phonePickFiles">Browse all files</label>
+            <input id="phonePickFiles" class="sr-only" type="file" multiple>
+          </div>
+          <p class="hint">If the picker does not show your screenshots, use <strong>Browse all files</strong>. On most Android phones they are in <strong>Internal storage &gt; Pictures &gt; Screenshots</strong>, and on some phones <strong>DCIM &gt; Screenshots</strong>.</p>
           <div class="folder empty" id="phoneChosen">No screenshots chosen yet.</div>
           <div class="row hide" id="phoneClearRow">
             <button id="phoneClear" class="secondary" type="button">Clear the list</button>
